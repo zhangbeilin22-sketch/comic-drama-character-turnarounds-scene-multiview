@@ -1,0 +1,2 @@
+# HTTP/JSON 使用 Python 标准库；Pillow 仅用于参考图等比适配 16:9 白底画布。
+Pillow>=10.0

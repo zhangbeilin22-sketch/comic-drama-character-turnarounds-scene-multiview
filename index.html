@@ -1,0 +1,561 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>北北工作室</title>
+<style>
+  :root{
+    --panel:#ffffff; --ok:#16a34a; --warn:#d97706; --err:#dc2626;
+  }
+  *{box-sizing:border-box}
+  html,body{height:100%;margin:0}
+  body{background:var(--bg);color:var(--text);font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI","Microsoft YaHei",sans-serif;font-size:14px}
+  header{background:var(--panel);border-bottom:1px solid var(--border);padding:14px 24px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  .logo{width:38px;height:38px;border-radius:10px;background:linear-gradient(135deg,#2563eb,#7c3aed);color:#fff;display:grid;place-items:center;font-weight:800;font-size:15px;flex:none}
+  h1{font-size:17px;margin:0;font-weight:700;letter-spacing:.2px}
+  .sub{color:var(--muted);font-size:12px;margin-top:3px}
+  .badge{font-size:11px;background:var(--accent-soft);color:var(--accent);border:1px solid var(--badge-border,#dbeafe);border-radius:999px;padding:3px 9px;font-weight:600}
+  header .spacer{flex:1}
+  button{font:inherit;cursor:pointer}
+  .btn{border:1px solid var(--border);background:var(--panel);color:var(--text);border-radius:8px;padding:8px 13px;font-weight:600;transition:.15s}
+  .btn:hover{border-color:var(--btn-hover-border,#c7d2fe);background:var(--btn-hover-bg,#f8faff)}
+  .btn-primary{background:var(--primary-bg,var(--accent));border-color:var(--primary-border,var(--accent));color:var(--primary-text,#fff)}
+  .btn-primary:hover{background:var(--primary-hover);border-color:var(--primary-hover-border,var(--primary-hover))}
+  .btn-danger{color:var(--err);border-color:#fecaca}
+  .btn-sm{padding:5px 10px;font-size:12px;border-radius:6px}
+  .toolbar{background:var(--panel);border-bottom:1px solid var(--border);padding:10px 24px;display:flex;gap:13px;align-items:center;flex-wrap:wrap}
+  .field{display:flex;align-items:center;gap:7px}
+  .field label{color:var(--muted);font-size:12px;font-weight:600;white-space:nowrap}
+  select,input[type=number],input[type=text],input[type=password],textarea{
+    border:1px solid var(--border);background:#fff;color:var(--text);border-radius:8px;padding:7px 10px;font:inherit;outline:none;transition:.15s
+  }
+  select:focus,input:focus,textarea:focus{border-color:var(--input-focus,#93c5fd);box-shadow:0 0 0 3px var(--input-focus-shadow,rgba(37,99,235,.10))}
+  body[data-mode=free] input[type=checkbox]{accent-color:var(--accent)}
+  select{min-width:150px;max-width:230px}
+  input[type=number]{width:70px}
+  .status{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);margin-left:auto}
+  .dot{width:8px;height:8px;border-radius:50%;background:#cbd5e1;flex:none}
+  .dot.on{background:var(--ok)} .dot.off{background:var(--err)}
+  main{max-width:1080px;margin:0 auto;padding:20px 24px 190px;height:calc(100vh - 116px);overflow-y:auto}
+  .msg{margin-bottom:18px;display:flex;flex-direction:column;gap:6px}
+  .msg.user{align-items:flex-end}
+  .who{font-size:11px;color:var(--muted);font-weight:700;letter-spacing:.3px}
+  .bubble{max-width:90%;border-radius:12px;padding:12px 15px;white-space:pre-wrap;word-break:break-word;line-height:1.65}
+  .msg.user .bubble{background:var(--user-bubble,var(--accent));color:var(--user-bubble-text,#fff);border-bottom-right-radius:3px;max-width:75%}
+  .msg.assistant .bubble{background:var(--panel);border:1px solid var(--border);box-shadow:var(--shadow);border-bottom-left-radius:3px;width:min(760px,90%)}
+  .msg .actions{display:flex;gap:8px;flex-wrap:wrap}
+  .welcome{background:var(--panel);border:1px dashed #cbd5e1;border-radius:12px;padding:18px 20px;color:var(--muted);line-height:1.8}
+  .welcome b{color:var(--text)}
+  .welcome code{background:#f1f5f9;border-radius:4px;padding:1px 6px;font-size:12px}
+  .result-img{display:block;max-width:100%;border:1px solid var(--border);border-radius:10px;margin:8px 0}
+  .prompt-box{background:var(--prompt-bg,#f8fafc);border:1px solid var(--border);border-radius:8px;padding:10px 12px;font-family:ui-monospace,SFMono-Regular,Consolas,"Microsoft YaHei",monospace;font-size:12px;line-height:1.65;white-space:pre-wrap;max-height:230px;overflow:auto;margin-top:8px}
+  .composer{position:fixed;bottom:0;left:0;right:0;background:linear-gradient(to top,var(--bg) 82%,rgba(245,247,251,0));padding:14px 24px 18px;z-index:5}
+  .composer-inner{max-width:1080px;margin:0 auto;background:var(--panel);border:1px solid var(--border);border-radius:14px;box-shadow:var(--shadow);padding:10px 12px 10px 14px;display:flex;flex-direction:column;gap:8px}
+  .composer-row{display:flex;gap:9px;align-items:flex-end;flex-wrap:wrap}
+  textarea{flex:1;resize:none;border:0;box-shadow:none!important;padding:6px 2px;min-height:50px;max-height:160px;line-height:1.6;background:transparent}
+  .composer-row input[type=text]{flex:1;min-width:160px}
+  .chips{display:flex;gap:8px;flex-wrap:wrap}
+  .chip{display:flex;align-items:center;gap:6px;background:#f1f5f9;border:1px solid var(--border);border-radius:8px;padding:4px 7px;font-size:11px;color:var(--muted)}
+  .chip img{width:34px;height:34px;object-fit:cover;border-radius:5px}
+  .chip button{border:0;background:transparent;color:var(--err);font-size:15px;line-height:1;padding:0 2px}
+  .composer-hint{text-align:center;color:var(--muted);font-size:11px;margin-top:7px}
+  .toast{position:fixed;bottom:120px;left:50%;transform:translateX(-50%);background:#1f2937;color:#fff;padding:9px 16px;border-radius:8px;font-size:12px;opacity:0;pointer-events:none;transition:.25s;z-index:30;max-width:80vw;text-align:center}
+  .toast.show{opacity:1}
+  .error-box{background:#fef2f2;border:1px solid #fecaca;color:#b91c1c;border-radius:8px;padding:10px 12px;font-size:12px;white-space:pre-wrap;margin-top:8px}
+  .spin{display:inline-block;width:12px;height:12px;border:2px solid var(--badge-border,#dbeafe);border-top-color:var(--accent);border-radius:50%;animation:rot .8s linear infinite;vertical-align:-2px;margin-right:6px}
+  @keyframes rot{to{transform:rotate(360deg)}}
+  @media(max-width:700px){.status{margin-left:0;width:100%}main{padding:14px}}
+</style>
+<link rel="stylesheet" href="./web/settings.css">
+<link rel="stylesheet" href="./web/studio.css">
+</head>
+<body>
+<aside class="rail">
+  <div class="brand"><span class="brand-mark">BB</span><div><b>北北工作室</b><small>Beibei Studio</small></div></div>
+  <select id="modeSel" aria-label="工作室模式" disabled>
+    <option value="character">人物三视图</option>
+    <option value="scene">场景多视图</option>
+    <option value="free">自由生图</option>
+  </select>
+  <button class="new-chat" id="newChat">＋ 新建聊天</button>
+  <div class="rail-label">聊天记录</div>
+  <nav id="chatList" aria-label="聊天记录"></nav>
+  <select id="mobileChats" aria-label="切换聊天"></select>
+  <button type="button" id="deleteActiveChat" disabled>删除聊天</button>
+  <div class="rail-foot"><span class="dot on"></span> 本机工作区</div>
+</aside>
+<div class="workspace">
+<header><div class="heading"><small>角色设计 / 工作台</small><h1 id="chatTitle">新聊天</h1></div>
+  <span class="badge" id="skillBadge" hidden></span><div class="spacer"></div>
+  <button class="btn" id="settingsBtn">接口与模型设置</button>
+</header>
+<div id="startupNotice" role="status" class="error-box" hidden>
+  <span id="startupMessage"></span>
+  <button class="btn btn-sm" id="retryStartup" type="button">重新加载</button>
+</div>
+
+<details class="parameters"><summary>生成参数</summary><div class="toolbar">
+  <div class="field"><label for="providerSel">生图接口</label><select id="providerSel"></select></div>
+  <div class="field" id="localModelField" hidden><label for="localModelSel">生图模型</label><select id="localModelSel"></select></div>
+  <div class="field"><label for="layoutSel">版式</label><select id="layoutSel">
+    <option value="default">特写 + 正侧背（4 人像）</option>
+    <option value="three_only">只正侧背（3 人像）</option>
+    <option value="two_closeups">双特写 + 正侧背（5 人像）</option>
+  </select></div>
+  <div class="field"><label for="backgroundSel">背景</label><select id="backgroundSel">
+    <option value="white">纯白不透明</option><option value="transparent">透明</option>
+  </select><span id="backgroundHint" class="field-help" hidden></span></div>
+  <div class="field"><label for="sizeSel">尺寸</label><select id="sizeSel">
+    <option value="1672x941">1672×941（默认参考图尺寸）</option>
+    <option value="1536x864">1536×864</option>
+    <option value="1280x720">1280×720</option>
+    <option value="1024x576">1024×576（省显存）</option>
+    <option value="1920x1080">1920×1080</option>
+    <option value="1024x1024">1024×1024（方形）</option>
+    <option value="1024x1536">1024×1536（竖图）</option>
+    <option value="1536x1024">1536×1024（横图）</option>
+  </select></div>
+  <div class="field"><label for="stepsInput">步数</label><input required type="number" id="stepsInput" min="1" max="100" value="25"></div>
+  <div class="field"><label for="cfgInput">CFG</label><input required type="number" id="cfgInput" min="0.5" max="10" step="0.1" value="1"></div>
+  <div class="h3-parameters" id="h3Parameters" hidden>
+    <div class="field"><label for="h3AspectRatio">宽高比</label><select id="h3AspectRatio"></select></div>
+    <div class="field"><label for="h3Megapixels">百万像素</label><input type="number" id="h3Megapixels" required aria-describedby="h3Size"></div>
+    <div class="field"><label for="h3Multiple">倍数</label><select id="h3Multiple"></select></div>
+    <output id="h3Size" for="h3AspectRatio h3Megapixels h3Multiple" aria-live="polite"></output>
+    <div class="field"><label><input type="checkbox" id="h3ExpandPrompt" checked> 提示词扩写</label></div>
+  </div>
+  <details class="h3-models" id="h3ModelDetails" hidden><summary>工作流模型与采样</summary><dl id="h3Workflow"></dl></details>
+  <button class="btn btn-sm" id="saveDefaultsBtn">设为默认</button>
+</div></details>
+<div class="status"><span class="dot" id="statusDot"></span><span id="statusText">检测中…</span></div>
+
+<main id="chat" aria-label="当前对话"></main>
+<template id="freeWelcome"><section class="free-welcome">
+  <h2>自由生图</h2>
+  <p>输入提示词生成新图，或上传参考图，描述想改动的地方。</p>
+  <button class="link-btn" id="samplePrompt">使用示例提示词 ↗</button>
+</section></template>
+<template id="sceneWelcome"><section class="specimen">
+  <div class="sheet-caption"><b>场景多视图样张</b><span>主图 + 四宫格</span></div>
+  <img src="./web/scene-sample.webp" alt="山间候车室的主图与四个机位">
+  <div class="sheet-caption lower"><span>山间候车室</span><button class="link-btn" id="samplePrompt">使用示例描述 ↗</button></div>
+</section></template>
+<template id="welcome"><section class="specimen">
+  <div class="sheet-caption"><b>角色设定样张</b><span>STUDY 01</span></div>
+  <img src="./web/sample.webp" alt="工作围裙角色的面部特写与正面、侧面、背面全身设定">
+  <div class="sheet-caption lower"><span>工作服系列 · 围裙青年</span><button class="link-btn" id="samplePrompt">使用示例描述 ↗</button></div>
+</section></template>
+
+<div class="composer">
+  <div class="composer-inner">
+    <div class="style-picker">
+      <label for="sceneViews" hidden>机位</label><select id="sceneViews" hidden>
+        <option value="4">主图 + 四宫格（5 次生图）</option>
+        <option value="9">主图 + 九宫格（10 次生图）</option>
+      </select>
+      <label for="styleSel">画风</label><select id="styleSel" aria-describedby="styleHint"><option value="realistic">细腻偏写实（当前默认）</option></select>
+      <span id="styleHint">自然五官、皮肤微纹理、真实发丝与衣料。</span>
+      <input id="customStyleInput" type="text" hidden placeholder="例如：复古美式漫画，粗墨线、网点阴影" aria-label="自定义画风描述">
+    </div>
+    <div id="messageArea">
+      <div class="chips" id="refChips" hidden></div>
+      <div class="composer-row">
+        <textarea id="messageInput" rows="2" aria-label="人物描述或修改要求" placeholder="写下人物描述或修改要求，也可拖入或粘贴参考图（Ctrl+Enter 发送）"></textarea>
+        <button class="btn btn-primary" id="sendBtn" disabled>生成 ↑</button><button class="btn stop" id="stopBtn" hidden>■ 停止生成</button>
+      </div>
+    </div>
+    <div class="composer-row">
+      <input type="text" id="outfitInput" placeholder="服装补充描述（可留空，直接写在上框也行）">
+      <input type="text" id="nameInput" placeholder="短名，例如：程序员02" style="max-width:190px">
+      <label class="chip" id="referenceControl" style="cursor:pointer">＋参考图<input type="file" id="fileInput" accept=".png,.jpg,.jpeg,.jfif,.webp,.gif,.bmp,.tif,.tiff,.avif,.heif,.heic,.ico" multiple style="display:none"></label>
+      <label class="chip" style="cursor:pointer"><input type="checkbox" id="promptOnly"> 只写提示词</label>
+      <label class="chip" id="reviseControl" style="cursor:pointer"><input type="checkbox" id="reviseCheck"><span id="revisionLabel">基于上张修改</span></label>
+    </div>
+    <div id="h3EditHint" class="field-help" role="status" hidden></div>
+  </div>
+  </div>
+</div>
+
+<dialog id="settingsDialog" aria-labelledby="settingsTitle">
+  <div class="settings-head">
+    <h2 id="settingsTitle">接口与模型设置</h2>
+    <button type="button" class="close-btn" id="closeSettings" aria-label="关闭设置" title="关闭设置">×</button>
+  </div>
+  <div class="settings-body">
+    <nav class="providers-nav" aria-label="生图接口">
+      <label class="section-label" for="mobileProvider">生图接口</label>
+      <select id="mobileProvider"></select>
+      <div id="providerList"></div>
+    </nav>
+    <form id="profileForm" autocomplete="off">
+      <div class="profile-scroll">
+        <div class="profile-heading"><div class="section-label" id="profileKind"></div><h3 id="profileTitle"></h3></div>
+        <section id="cloudFields">
+          <div class="control" id="urlGroup"><label for="profileUrl">接口地址</label>
+            <input id="profileUrl" type="text" spellcheck="false" placeholder="https://api.example.com/v1"></div>
+          <div class="control">
+            <div class="field-head"><label for="profileKey">API Key</label><span id="keyStatus" class="key-status"></span></div>
+            <input id="profileKey" type="password" autocomplete="new-password" spellcheck="false" maxlength="4096">
+            <button id="revealKey" type="button" class="link-btn" aria-pressed="false">显示 Key</button>
+            <label id="clearGroup" class="check-line"><input id="clearKey" type="checkbox">移除已保存的 Key</label>
+          </div>
+          <div class="control">
+            <div class="field-head"><label for="modelChoice" id="modelLabel">生图模型</label>
+              <button id="listModels" class="link-btn" type="button">获取模型列表</button></div>
+            <select id="modelChoice"></select>
+            <label class="sr-only" for="manualModel">手动输入模型 ID</label>
+            <input id="manualModel" type="text" spellcheck="false" maxlength="256" placeholder="输入模型 ID">
+            <div class="field-help" id="modelHint"></div>
+          </div>
+        </section>
+        <section id="localFields">
+          <div class="control"><label for="localModelChoice">生图模型</label><select id="localModelChoice"></select></div>
+          <dl><dt>工作流模型</dt><dd id="localModel"></dd><dt>运行状态</dt><dd id="localStatus"></dd></dl>
+        </section>
+        <div id="profileMessage" role="status" aria-live="polite"></div>
+      </div>
+      <div class="settings-foot">
+        <div id="connectionResult" role="status" aria-live="polite"></div>
+        <span class="field-help" id="saveNote"></span>
+        <button type="button" class="btn" id="testConnection">测试连接</button>
+        <button type="submit" class="btn btn-primary" id="saveProfile">保存配置</button>
+      </div>
+    </form>
+  </div>
+</dialog>
+
+<div class="toast" id="toast" role="status"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+let state = {providers:[],defaults:{},comfyui:{},skill:{}};
+const localModels = {};
+
+
+function toast(msg, ms=2800){
+  const t=$('toast'); t.textContent=msg; t.classList.add('show');
+  clearTimeout(t._timer); t._timer=setTimeout(()=>t.classList.remove('show'),ms);
+}
+async function api(path, options={}){
+  const r=await fetch(path,options);
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok) throw Object.assign(new Error(j.error||('HTTP '+r.status)),{status:r.status});
+  return j;
+}
+function esc(s){return String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));}
+
+function renderProviders(selected){
+  const sel=$('providerSel'); sel.replaceChildren();
+  state.providers.forEach(p=>sel.add(new Option(p.label, p.id)));
+  sel.value=selected;
+  if(!sel.value) sel.selectedIndex=0;
+  updateStatus();
+}
+async function loadState(){
+  const data=await api('/api/state', {cache:'no-store'});
+  if(data.studioVersion!==3||typeof ChatStore!=='function'){
+    throw new Error('请关闭旧版服务，重新运行「启动Web Agent.bat」，并使用新窗口显示的地址。');
+  }
+  if(!Array.isArray(data.providers) || !data.providers.length ||
+      !data.providers.every(p=>Array.isArray(p.models))) {
+    throw new Error('当前地址连接的是旧版服务。请双击「启动Web Agent.bat」，使用新窗口显示的地址。');
+  }
+  if(!Array.isArray(data.sceneStyles)) throw new Error('场景模式需要新版服务，请重新启动 Web Agent。');
+  if(!Array.isArray(data.styles)) throw new Error('画风选择需要新版服务，请重启 Web Agent 后刷新页面。');
+  if(!Array.isArray(data.freeStyles)) throw new Error('自由生图需要新版服务，请重启 Web Agent。');
+  if(!data.minimaxH3||!data.defaults?.minimax_h3) throw new Error('MiniMax H3 Image 需要新版服务，请重启 Web Agent。');
+  if(!data.minimaxH3.editModels||!Number.isInteger(data.maxReferences)) throw new Error('自由生图图片编辑需要新版服务，请重启 Web Agent。');
+  if(!data.defaults.character_local_model||!data.defaults.scene_local_model) throw new Error('多视图使用 MiniMax H3 Image 需要重启 Web Agent。');
+  state=data;
+  $('skillBadge').textContent = state.skill.loaded?'Skill 已加载':'Skill 文件缺失';
+  const sel=$('providerSel');
+  renderProviders(state.defaults.provider);
+  const d=state.defaults||{};
+  sel.value = d.provider && state.providers.some(p=>p.id===d.provider) ? d.provider : (state.providers[0]?.id||'');
+  $('layoutSel').value=d.layout||'default';
+  $('backgroundSel').value=d.background||'white';
+  $('sizeSel').value=`${d.width||1672}x${d.height||941}`;
+  if(!$('sizeSel').value) $('sizeSel').value='1672x941';
+  $('stepsInput').value=d.steps||25;
+  $('cfgInput').value=d.cfg??1;
+  setupMinimaxH3();
+  updateStatus();
+
+}
+function stylesForMode(mode){
+  if(mode==='scene')return state.sceneStyles;
+  if(mode==='free')return state.freeStyles;
+  return state.styles;
+}
+function updateStylePicker(){
+  const choice=stylesForMode(document.body.dataset.mode)?.find(s=>s.id===$('styleSel').value);
+  $('styleHint').textContent=usesMinimaxH3Free()&&choice?.id==='none'?'不添加画风描述':choice?.description||'';
+  $('customStyleInput').hidden=$('styleSel').value!=='custom';
+}
+$('styleSel').addEventListener('change',updateStylePicker);
+function setupMinimaxH3(){
+  const h3=state.minimaxH3, d=state.defaults, opts=d.minimax_h3;
+  for(const id of ['localModelSel','localModelChoice']){
+    $(id).replaceChildren(new Option('Qwen-Image-2.1',h3.defaultModel),new Option('MiniMax H3 Image',h3.id));
+  }
+  for(const mode of ['character','scene','free']){
+    localModels[mode]=d[mode+'_local_model']===h3.id?h3.id:h3.defaultModel;
+  }
+  $('h3AspectRatio').replaceChildren(...Object.keys(h3.aspectRatios).map(r=>new Option(r,r)));
+  $('h3AspectRatio').value=opts.aspect_ratio;
+  const megapixels=$('h3Megapixels');
+  Object.assign(megapixels,h3.megapixels);
+  megapixels.value=opts.megapixels.toFixed(2);
+  $('h3Multiple').replaceChildren(...h3.multiples.map(m=>new Option(m,m)));
+  $('h3Multiple').value=opts.multiple;
+  $('h3ExpandPrompt').checked=opts.expand_prompt;
+  updateH3Size();
+}
+function renderH3Workflow(edit,showExpansionModel,mixedScene){
+  const h3=state.minimaxH3;
+  const nodes=[];
+  const sampling=h3.sampling;
+  function row(label,value){
+    const dt=document.createElement('dt'), dd=document.createElement('dd');
+    dt.textContent=label; dd.textContent=value; nodes.push(dt,dd);
+  }
+  for(const [label,value] of Object.entries(edit||mixedScene?h3.editModels:h3.models)){
+    if(label==='扩写'&&!showExpansionModel&&!mixedScene)continue;
+    if(mixedScene&&label==='扩写')row('机位扩写',value);
+    else if(mixedScene&&value!==h3.models[label]){
+      row('主图 '+label,h3.models[label]);
+      row('机位 '+label,value);
+    }else row(label,value);
+  }
+  row('采样',`${sampling.steps} 步 · CFG ${sampling.cfg} · ${sampling.sampler_name} · ${sampling.scheduler}`);
+  $('h3Workflow').replaceChildren(...nodes);
+}
+function h3Options(){
+  return {aspect_ratio:$('h3AspectRatio').value,megapixels:$('h3Megapixels').valueAsNumber,
+    multiple:Number($('h3Multiple').value),expand_prompt:$('h3ExpandPrompt').checked};
+}
+function updateH3Size(){
+  const options=h3Options(), output=$('h3Size');
+  if(!$('h3Megapixels').validity.valid){output.textContent='请输入有效的百万像素';return;}
+  const [w,h]=state.minimaxH3.aspectRatios[options.aspect_ratio];
+  const scale=Math.sqrt(options.megapixels*1024*1024/(w*h)), m=options.multiple;
+  // The Python ResolutionSelector rounds exact midpoints to the nearest even integer.
+  const align=side=>{
+    const n=side*scale/m, lower=Math.floor(n);
+    return (n-lower===0.5?lower+lower%2:Math.round(n))*m;
+  };
+  output.textContent=`成品 ${align(w)}×${align(h)} px`;
+}
+function inputImageCount(){
+  return (current?.refs.length||0)+Number($('reviseCheck').checked&&!!current?.lastImage);
+}
+function usesFreeH3Edit(){
+  return document.body.dataset.mode==='free'&&state.providers.find(p=>p.id===$('providerSel').value)?.kind==='comfyui'&&
+    inputImageCount()>0;
+}
+function usesMinimaxH3(){
+  return state.providers.find(p=>p.id===$('providerSel').value)?.kind==='comfyui' &&
+    (localModels[document.body.dataset.mode||'character']===state.minimaxH3?.id||usesFreeH3Edit());
+}
+function usesMinimaxH3Free(){
+  return document.body.dataset.mode==='free'&&usesMinimaxH3();
+}
+function selectLocalModel(value){
+  localModels[document.body.dataset.mode||'character']=value;
+  updateModelControls();
+}
+function updateModelControls(){
+  const provider=state.providers.find(p=>p.id===$('providerSel').value);
+  const local=provider?.kind==='comfyui';
+  const mode=document.body.dataset.mode||'character', h3=usesMinimaxH3(), h3Free=h3&&mode==='free';
+  const freeEdit=usesFreeH3Edit();
+  const edit=h3&&inputImageCount()>0, sceneH3=h3&&mode==='scene';
+  $('localModelField').hidden=!local;
+  $('localModelSel').value=freeEdit?state.minimaxH3.id:localModels[mode]||state.minimaxH3?.defaultModel||'';
+  $('localModelSel').disabled=freeEdit;
+  $('h3Parameters').hidden=!h3Free;
+  $('h3ModelDetails').hidden=!h3;
+  if(h3)renderH3Workflow(edit,h3Free||edit,sceneH3&&!edit);
+  $('sizeSel').closest('.field').hidden=h3Free;
+  for(const id of ['stepsInput','cfgInput'])$(id).closest('.field').hidden=!local||h3;
+  $('h3EditHint').hidden=!edit&&!sceneH3;
+  if(sceneH3){
+    const main=edit?`主图用 ${inputImageCount()} 张输入图编辑`:'主图按文字生成';
+    $('h3EditHint').textContent=`${main}。后续每个机位都以生成的主图为图 1，通过图片编辑生成。`;
+  }else if(edit){
+    $('h3EditHint').textContent=`MiniMax H3 图片编辑 · ${inputImageCount()} 张输入图`+($('reviseCheck').checked?'（图 1 为上张成品）':'');
+  }
+  const transparent=$('backgroundSel').querySelector('[value=transparent]');
+  transparent.disabled=mode==='character'&&(h3||provider?.supportsTransparency===false);
+  transparent.textContent=transparent.disabled?'透明（当前模型不支持）':'透明';
+  $('backgroundHint').hidden=!transparent.disabled;
+  $('backgroundHint').textContent=transparent.disabled?'当前模型不支持透明输出。':'';
+  if(mode==='free'){
+    $('messageInput').placeholder=edit?'描述要修改的内容，可按“图 1、图 2”指明参考图（Ctrl+Enter 发送）':modeCopy.free.placeholder;
+    updateStylePicker();
+  }
+}
+for(const id of ['h3AspectRatio','h3Megapixels','h3Multiple'])$(id).addEventListener('input',updateH3Size);
+$('localModelSel').addEventListener('change',e=>selectLocalModel(e.target.value));
+function updateStatus(){
+  updateModelControls();
+  const id=$('providerSel').value;
+  const p=state.providers.find(x=>x.id===id);
+  const dot=$('statusDot'), txt=$('statusText');
+  if(p && p.kind==='comfyui'){
+    const ok=state.comfyui?.running;
+    dot.className='dot '+(ok==null?'':ok?'on':'off');
+    txt.textContent=ok==null?'正在检测本地 ComfyUI…':ok?'本地 ComfyUI 在线':'本地 ComfyUI 未启动（生成时自动启动）';
+  }else if(p){
+    dot.className='dot '+(p.keySet?'on':'off');
+    txt.textContent=p.model+' · '+(p.keySet?'Key 已配置':'未配置 Key');
+  }else{dot.className='dot';txt.textContent='未选择接口';}
+}
+function addMessage(role,text,refs=[]){
+  const div=document.createElement('div');div.className='msg '+role;
+  const who=document.createElement('div');who.className='who';who.textContent=role==='user'?'你':'北北工作室';
+  const bubble=document.createElement('div');bubble.className='bubble';bubble.textContent=text;
+  if(refs.length){
+    const attachments=document.createElement('div');
+    attachments.className='message-refs';
+    for(const ref of refs){
+      const img=document.createElement('img');
+      img.src=ref.url;
+      img.alt=ref.name;
+      img.title=ref.name;
+      attachments.append(img);
+    }
+    bubble.append(attachments);
+  }
+  div.append(who,bubble);$('chat').appendChild(div);$('chat').scrollTop=$('chat').scrollHeight;
+  return {div,bubble};
+}
+function renderDone(node,job,title,onRevise){
+  const section=document.createElement('section');node.bubble.append(section);
+  if(title){
+    const heading=document.createElement('strong');heading.textContent=title;section.append(heading);
+  }
+  if(job.style_label){const label=document.createElement('div');label.className='field-help';label.textContent='画风 · '+job.style_label;section.appendChild(label);}
+  if(job.imageUrl){
+    const img=document.createElement('img');img.className='result-img';img.src=job.imageUrl;img.alt='生成结果';
+    section.appendChild(img);
+    const info=document.createElement('div');info.style.fontSize='12px';info.style.color='var(--muted)';
+    info.textContent=`${job.provider} · ${job.model||''} · ${job.width}×${job.height}`+(job.seed==null?'':` · seed ${job.seed}`);
+    section.appendChild(info);
+  }
+  if(job.prompt){
+    const box=document.createElement('div');box.className='prompt-box';box.textContent=job.prompt;section.appendChild(box);
+  }
+  const actions=document.createElement('div');actions.className='actions';
+  const copy=document.createElement('button');copy.className='btn btn-sm';copy.textContent='复制提示词';
+  copy.onclick=()=>navigator.clipboard.writeText(job.prompt||'').then(()=>toast('已复制')).catch(()=>toast('复制失败'));
+  actions.appendChild(copy);
+  if(job.imageUrl){
+    const revise=document.createElement('button');revise.className='btn btn-sm';revise.textContent='基于此图修改';revise.onclick=onRevise;actions.append(revise);
+    const open=document.createElement('a');open.className='btn btn-sm';open.textContent='打开大图';open.href=job.imageUrl;open.target='_blank';actions.appendChild(open);
+    const dl=document.createElement('a');dl.className='btn btn-sm';dl.textContent='下载 PNG';dl.href=job.imageUrl;dl.download='';actions.appendChild(dl);
+  }
+  section.appendChild(actions);
+  $('chat').scrollTop=$('chat').scrollHeight;
+}
+
+$('providerSel').onchange=updateStatus;
+function validSampling(){
+  if($('localModelField').hidden||usesMinimaxH3())return true;
+  for(const id of ['stepsInput','cfgInput']){
+    if(!$(id).validity.valid){
+      document.querySelector('.parameters').open=true;
+      $(id).reportValidity();return false;
+    }
+  }
+  return true;
+}
+$('saveDefaultsBtn').onclick=async()=>{
+  if(!validSampling())return;
+  const [w,h]=$('sizeSel').value.split('x').map(Number);
+  try{
+    const mode=document.body.dataset.mode;
+    const style=$('styleSel').value==='custom'?$('customStyleInput').value.trim():'';
+    const preset=$('styleSel').value;
+    let modeDefaults;
+    if(mode==='scene')modeDefaults={scene_style_preset:preset,scene_style:style,scene_views:Number($('sceneViews').value)};
+    else if(mode==='free')modeDefaults={free_style_preset:preset,free_style:style};
+    else modeDefaults={style_preset:preset,style,layout:$('layoutSel').value,background:$('backgroundSel').value};
+    if(!$('localModelField').hidden){
+      modeDefaults[mode+'_local_model']=localModels[mode];
+      if(usesMinimaxH3Free()){
+        if(!$('h3Megapixels').reportValidity())return;
+        modeDefaults.minimax_h3=h3Options();
+      }
+    }
+    const saved=await api('/api/settings',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({
+      ...modeDefaults,provider:$('providerSel').value,
+      ...(!usesMinimaxH3Free()&&{width:w,height:h}),
+      ...(!$('localModelField').hidden&&!usesMinimaxH3()&&{steps:+$('stepsInput').value,cfg:+$('cfgInput').value})})});
+    state.defaults=saved.defaults;
+    toast('当前接口与生图参数已设为默认');
+  }catch(e){toast(e.message);}
+};
+</script>
+<script src="./web/chat-store.js"></script>
+<script src="./web/chats.js"></script>
+<script src="./web/settings.js"></script>
+<script>
+async function refreshComfy(){
+  try{
+    state.comfyui=await api('/api/comfy-status'); updateStatus();
+    if(dialog.open && editing?.kind==='comfyui') updateLocalStatus();
+  }catch(e){ /* Keep the last known status if the service is unavailable. */ }
+}
+let settingsRequested=location.hash==='#settings';
+let startupReady=false;
+function startupNotice(message){
+  $('startupMessage').textContent=message;
+  $('startupNotice').hidden=false;
+}
+$('retryStartup').onclick=()=>location.reload();
+$('settingsBtn').onclick=()=>{
+  if(startupReady){openProfiles();return;}
+  settingsRequested=true;
+  if($('startupNotice').hidden) startupNotice('正在加载接口设置…');
+  $('startupNotice').scrollIntoView({block:'nearest'});
+};
+async function startPage(){
+  if(location.protocol==='file:'){
+    startupNotice('这是本地 HTML 文件。请双击同目录的「启动Web Agent.bat」，在自动打开的浏览器页面中设置接口与模型。');
+    $('retryStartup').hidden=true;
+    return;
+  }
+  if(typeof openProfiles!=='function'){
+    startupNotice('设置组件未加载。请双击「启动Web Agent.bat」，打开启动窗口显示的地址。');
+    return;
+  }
+  try{
+    await loadState();
+  }catch(e){
+    startupNotice('无法加载接口设置。'+e.message+' 请确认启动窗口仍在运行。');
+    return;
+  }
+  try{await initializeChats();}
+  catch(e){startupNotice('无法打开浏览器聊天记录。'+e.message);return;}
+  startupReady=true;
+  $('startupNotice').hidden=true;
+  if(settingsRequested) openProfiles();
+  refreshComfy();
+  setInterval(refreshComfy,30000);
+}
+let windowStream;
+function connectWindow(){
+  if(location.protocol==='http:' && !windowStream) windowStream=new EventSource('/api/window');
+}
+window.addEventListener('pagehide',()=>{
+  windowStream?.close();
+  windowStream=null;
+});
+window.addEventListener('pageshow',connectWindow);
+connectWindow();
+startPage();
+</script>
+</body>
+</html>

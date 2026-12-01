@@ -1,0 +1,66 @@
+#settingsDialog{color:var(--text);width:min(876px,calc(100% - 40px));max-width:none;height:min(654px,calc(100dvh - 56px));max-height:none;padding:0;border:1px solid #cfd7e4;border-radius:12px;box-shadow:0 24px 80px #10182840;background:white}
+#settingsDialog[open]{display:flex;flex-direction:column}
+#settingsDialog::backdrop{background:rgba(22,29,42,.45)}
+#settingsDialog [hidden]{display:none!important}
+.settings-head,.settings-foot,.field-head{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.settings-head{padding:16px 22px;border-bottom:1px solid var(--border)}
+.settings-head h2{font-size:17px;margin:0}
+.close-btn,.link-btn,.nav-item{font:inherit;color:inherit;border:0;background:transparent}
+.close-btn{font-size:25px;line-height:1;width:32px;height:32px;border-radius:6px;color:#526174}
+.close-btn:hover,.nav-item:hover{background:#ebeff5}
+.settings-body{display:grid;grid-template-columns:212px minmax(0,1fr);flex:1;min-height:0}
+.providers-nav{min-height:0;overflow:auto;background:#f7f8fa;border-right:1px solid var(--border);padding:20px 12px}
+.section-label,.field-help,.check-line{font-size:12px;color:#596578;line-height:1.65}
+.section-label{font-weight:600;display:block}
+.providers-nav>.section-label{padding:0 10px 10px}
+.nav-item{width:100%;display:flex;align-items:center;gap:9px;border-radius:6px;text-align:left;padding:8px 10px;margin:1px 0;font-size:13px}
+.nav-item:first-child{margin-bottom:8px}
+.nav-item[aria-current=true]{background:#e5ecfb;color:#194eb7;font-weight:700}
+.nav-item::before{content:"";width:7px;height:7px;border-radius:50%;border:1px solid #95a0af;flex:none}
+.nav-item.configured::before{background:#228764;border-color:#228764}
+#mobileProvider{display:none}
+#profileForm{display:flex;flex-direction:column;min-height:0;min-width:0}
+.profile-scroll{flex:1;min-height:0;padding:26px 30px;overflow:auto}
+.profile-heading{margin-bottom:24px}
+.profile-heading h3{font-size:22px;line-height:1.4;margin:4px 0 0}
+.control+.control{margin-top:22px}
+.control>label,.field-head>label{font-weight:600;font-size:13px}
+.control input:not([type=checkbox]),.control select,#mobileProvider{width:100%;max-width:none;min-width:0;padding:9px 11px;margin-top:7px}
+.field-head{min-height:22px}
+.key-status{font-size:11px;font-weight:600;border-radius:4px;padding:2px 7px;color:#5e697a;background:#eff1f5}
+.key-status.configured{background:#e4f4ec;color:#176645}
+.control .check-line{font-size:12px;font-weight:400;display:flex;align-items:center;gap:6px;margin-top:7px}
+.check-line input{margin:0}
+.link-btn{color:var(--accent);font-size:12px;font-weight:600;padding:4px 0}
+.link-btn:hover{text-decoration:underline}
+#settingsDialog :disabled{cursor:default;opacity:.55}
+#modelHint{margin-top:7px}
+#localFields dl{margin:0}
+#localFields dt{font-size:12px;color:var(--muted)}
+#localFields dd{margin:5px 0 20px;overflow-wrap:anywhere}
+.settings-foot{border-top:1px solid var(--border);padding:14px 24px;flex-wrap:wrap}
+#saveNote{flex:1}
+#connectionResult{flex:0 0 100%;font-size:13px;line-height:1.5;color:#42526a;overflow-wrap:anywhere}
+#connectionResult:empty{display:none}
+#connectionResult[data-status=ok]{color:#176645}
+#connectionResult[data-status=limited]{color:#885509}
+#connectionResult[data-status=error]{color:#9f241e}
+#profileMessage:not(:empty){margin-top:18px;font-size:13px;color:#285775;background:#f2f6fa;padding:9px 12px;border-radius:6px}
+#profileMessage.error{background:#fff0ef;color:#9f241e}
+.sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#settingsDialog button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+@media(max-width:660px){
+  #settingsDialog{width:calc(100% - 16px);height:min(740px,calc(100dvh - 16px))}
+  .settings-body{display:flex;flex-direction:column}
+  .providers-nav{border-right:0;border-bottom:1px solid var(--border);padding:10px 16px}
+  .providers-nav>.section-label{padding:0}
+  #mobileProvider{display:block;margin-top:3px}
+  #providerList{display:none}
+  #profileForm{flex:1}
+  .profile-scroll{padding:18px}
+  .settings-head,.settings-foot{padding:12px 16px}
+  .profile-heading{margin-bottom:18px}
+  .settings-foot{gap:6px}
+  #saveNote{flex-basis:100%}
+  #testConnection{margin-left:auto}
+}

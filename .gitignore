@@ -1,0 +1,34 @@
+# Local credentials and settings
+.env
+.env.*
+!.env.example
+..env.lock
+/config/web.json
+/config/.web.json.lock
+.writing-*.tmp
+
+# Studio sessions, uploads and generated artifacts
+/uploads/
+/output/
+/logs/
+/.agent-state/
+/.scene-jobs/
+/.workbuddy/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+node_modules/
+.DS_Store
+Thumbs.db
+
+# Local engines and model weights
+/ComfyUI/
+/ComfyUI_windows_portable*/
+/models/
+*.safetensors
+*.ckpt
+*.gguf
+*.pth
+*.pt

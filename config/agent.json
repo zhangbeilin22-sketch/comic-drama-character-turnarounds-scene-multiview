@@ -1,0 +1,188 @@
+{
+  "default_provider": "comfyui",
+  "negative_prompt": "低分辨率，低画质，肢体畸形，手指畸形，画面过饱和，蜡像感，人脸无细节，过度光滑，画面具有AI感，构图混乱，文字模糊，扭曲",
+  "comfyui": {
+    "base_url": "http://127.0.0.1:8188",
+    "auto_start": false,
+    "startup_timeout_seconds": 180,
+    "python": "../ComfyUI_windows_portable/python_embeded/python.exe",
+    "main_py": "../ComfyUI_windows_portable/ComfyUI/main.py",
+    "cwd": "../ComfyUI_windows_portable/ComfyUI",
+    "log_file": "./logs/comfyui_agent.log",
+    "input_dir": "../ComfyUI_windows_portable/ComfyUI/input",
+    "models": {
+      "unet": "qwen_image_2.1_int8_convrot.safetensors",
+      "clip": "qwen3vl_8b_int8_convrot.safetensors",
+      "clip_t2i_pe": "qwen3.5_9b_qwen_image_2.1_pe_t2i.int8_convrot.safetensors",
+      "clip_i2i_pe": "qwen3.5_9b_qwen_image_2.1_pe_i2i.int8_convrot.safetensors",
+      "vae": "qwen_image_2.1_vae_bf16.safetensors"
+    },
+    "clip_type": "qwen_image",
+    "weight_dtype": "default",
+    "save_prefix": "TVAGENT_Qwen21",
+    "poll_interval_seconds": 1.0,
+    "request_timeout_seconds": 1800
+  },
+  "providers": {
+    "comfyui": {
+      "kind": "comfyui",
+      "label": "本地 ComfyUI"
+    },
+    "openai": {
+      "kind": "openai_compatible",
+      "label": "OpenAI",
+      "base_url": "https://api.openai.com/v1",
+      "edit_endpoint": "/images/edits",
+      "endpoint": "/images/generations",
+      "model": "gpt-image-1",
+      "models": [
+        "gpt-image-1.5",
+        "gpt-image-1",
+        "gpt-image-1-mini"
+      ],
+      "model_list": "openai",
+      "size": "1536x1024",
+      "api_key_env": "OPENAI_API_KEY",
+      "auth_scheme": "bearer",
+      "omit_response_format": true
+    },
+    "azure_openai": {
+      "kind": "openai_compatible",
+      "label": "Azure OpenAI",
+      "base_url": "",
+      "endpoint": "/openai/deployments/{model}/images/generations?api-version=2025-04-01-preview",
+      "edit_endpoint": "/openai/deployments/{model}/images/edits?api-version=2025-04-01-preview",
+      "base_url_env": "AZURE_OPENAI_BASE_URL",
+      "model": "gpt-image-1",
+      "size": "1536x1024",
+      "api_key_env": "AZURE_OPENAI_API_KEY",
+      "auth_scheme": "api-key",
+      "omit_response_format": true
+    },
+    "volcengine": {
+      "kind": "openai_compatible",
+      "label": "火山方舟 / 豆包生图",
+      "base_url": "https://ark.cn-beijing.volces.com/api/v3",
+      "endpoint": "/images/generations",
+      "model": "doubao-seedream-3-0-t2i-250415",
+      "models": [
+        "doubao-seedream-4-0-250828",
+        "doubao-seedream-3-0-t2i-250415"
+      ],
+      "size": "2048x1152",
+      "api_key_env": "ARK_API_KEY",
+      "auth_scheme": "bearer",
+      "omit_response_format": true
+    },
+    "zhipu": {
+      "kind": "openai_compatible",
+      "label": "智谱 / CogView",
+      "base_url": "https://open.bigmodel.cn/api/paas/v4",
+      "endpoint": "/images/generations",
+      "model": "cogview-3-flash",
+      "models": [
+        "cogview-4-250304",
+        "cogview-3-plus",
+        "cogview-3-flash"
+      ],
+      "size": "1744x992",
+      "api_key_env": "ZHIPU_API_KEY",
+      "auth_scheme": "bearer",
+      "omit_response_format": true
+    },
+    "siliconflow": {
+      "kind": "siliconflow",
+      "label": "硅基流动",
+      "base_url": "https://api.siliconflow.cn/v1",
+      "endpoint": "/images/generations",
+      "model": "Kwai-Kolors/Kolors",
+      "models": [
+        "Kwai-Kolors/Kolors",
+        "Qwen/Qwen-Image",
+        "Tongyi-MAI/Z-Image-Turbo"
+      ],
+      "model_list": "siliconflow",
+      "size": "1536x864",
+      "api_key_env": "SILICONFLOW_API_KEY",
+      "auth_scheme": "bearer"
+    },
+    "minimax": {
+      "kind": "minimax",
+      "label": "MiniMax",
+      "base_url": "https://api.minimaxi.com/v1",
+      "endpoint": "/image_generation",
+      "model": "image-01",
+      "models": [
+        "image-01",
+        "image-01-live"
+      ],
+      "size": "1536x864",
+      "api_key_env": "MINIMAX_API_KEY",
+      "auth_scheme": "bearer",
+      "omit_response_format": true
+    },
+    "gemini": {
+      "kind": "gemini",
+      "label": "Google Gemini 生图",
+      "base_url": "https://generativelanguage.googleapis.com/v1beta",
+      "model": "gemini-2.5-flash-image",
+      "models": [
+        "gemini-2.5-flash-image",
+        "gemini-3-pro-image-preview"
+      ],
+      "model_list": "gemini",
+      "api_key_env": "GOOGLE_API_KEY"
+    },
+    "stability": {
+      "kind": "stability",
+      "label": "Stability AI",
+      "base_url": "https://api.stability.ai",
+      "endpoint": "/v2beta/stable-image/generate/core",
+      "model": "sd3.5-large",
+      "models": [
+        "sd3.5-large",
+        "sd3.5-large-turbo",
+        "sd3.5-medium",
+        "core",
+        "ultra"
+      ],
+      "size": "1536x864",
+      "api_key_env": "STABILITY_API_KEY"
+    },
+    "dashscope": {
+      "kind": "dashscope",
+      "label": "阿里云百炼 / 通义万相",
+      "base_url": "https://dashscope.aliyuncs.com/api/v1",
+      "model": "wanx2.1-t2i-plus",
+      "models": [
+        "qwen-image-3.0",
+        "qwen-image-3.0-pro",
+        "qwen-image-2.0",
+        "qwen-image-2.0-pro",
+        "wanx2.1-t2i-plus",
+        "wanx2.1-t2i-turbo",
+        "wanx2.0-t2i-turbo"
+      ],
+      "size": "1536*864",
+      "api_key_env": "DASHSCOPE_API_KEY"
+    },
+    "custom_openai": {
+      "kind": "openai_compatible",
+      "label": "自定义 OpenAI 兼容接口",
+      "base_url": "",
+      "endpoint": "/images/generations",
+      "model": "",
+      "model_list": "compatible",
+      "qwen_edit_routes": {
+        "https://maas.qianwenaiapi.com/compatible-mode/v1": "/api/v1"
+      },
+      "edit_endpoint": "/images/edits",
+      "size": "1536x864",
+      "api_key_env": "CUSTOM_OPENAI_API_KEY",
+      "auth_scheme": "bearer",
+      "omit_response_format": true,
+      "base_url_env": "CUSTOM_OPENAI_BASE_URL",
+      "model_env": "CUSTOM_OPENAI_MODEL"
+    }
+  }
+}
