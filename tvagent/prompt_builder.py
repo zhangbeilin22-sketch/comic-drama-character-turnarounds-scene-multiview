@@ -1,6 +1,6 @@
 """Prompt builder for the character three-view skill.
 
-The text follows the local skill in the repository root (SKILL.md).
+The text follows the local skill at C:/Users/14192/.codex/skills/character-three-views.
 It produces a complete, self-contained prompt for every generation request.
 """
 

@@ -18,27 +18,35 @@ class BoundCredential:
     value: str = field(repr=False)
 
 
-def load_env(env_path: Optional[Path] = None) -> None:
-    """Load a simple KEY=VALUE .env file without overriding real environment vars."""
-    path = env_path or (ROOT / ".env")
-    if not path.exists():
-        return
-    for raw in path.read_text(encoding="utf-8-sig").splitlines():
+def read_env(path: Path) -> Dict[str, str]:
+    """Read the current settings file as a single snapshot."""
+    try:
+        lines = path.read_text(encoding="utf-8-sig").splitlines()
+    except FileNotFoundError:
+        return {}
+    settings = {}
+    for raw in lines:
         line = raw.strip()
         if not line or line.startswith("#") or "=" not in line:
             continue
         key, value = line.split("=", 1)
-        key = key.strip()
-        value = value.strip().strip('"').strip("'")
-        if key and key not in os.environ:
-            os.environ[key] = value
+        if key.strip():
+            settings.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+    return settings
+
+
+def load_env(env_path: Optional[Path] = None) -> None:
+    """Export .env settings for callers that explicitly request process variables."""
+    for key, value in read_env(env_path or ROOT / ".env").items():
+        os.environ.setdefault(key, value)
 
 
 def load_config(path: Optional[Path] = None) -> Dict[str, Any]:
-    load_env()
     cfg_path = path or CONFIG_PATH
     with cfg_path.open("r", encoding="utf-8") as f:
-        return json.load(f)
+        config = json.load(f)
+    config["_env_path"] = ROOT / ".env"
+    return config
 
 
 def resolve_path(value: str, base: Optional[Path] = None) -> Path:
@@ -64,9 +72,14 @@ def provider_config(cfg: Dict[str, Any], name: str) -> Dict[str, Any]:
     result.setdefault("name", name)
     if result.get("api_key_env"):
         result.setdefault("model_env", name.upper() + "_MODEL")
-    # Allow environment overrides for endpoints/models even in built-in providers.
+    env_path = cfg.get("_env_path")
+    file_values = read_env(env_path) if env_path is not None else {}
+    values = {**os.environ, **file_values}
     for key, env_key in (("base_url", "base_url_env"), ("model", "model_env")):
         env_name = result.get(env_key)
-        if env_name and os.environ.get(env_name):
-            result[key] = os.environ[env_name]
+        if env_name and values.get(env_name):
+            result[key] = values[env_name]
+    credential_name = result.get("api_key_env")
+    if credential_name in file_values:
+        result["_credential"] = BoundCredential(file_values[credential_name])
     return result

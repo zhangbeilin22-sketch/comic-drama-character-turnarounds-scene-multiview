@@ -27,7 +27,7 @@ class ProfileTests(unittest.TestCase):
         cloud = [name for name, p in self.cfg["providers"].items() if p.get("api_key_env")]
         for name in cloud:
             body = {"provider": name, "model": name + "/test", "apiKey": "private-" + name}
-            if name in ("azure_openai", "custom_openai"):
+            if self.cfg["providers"][name].get("base_url_env"):
                 body["baseUrl"] = "https://example.test"
             result = save_profile(self.cfg, body, self.env)
             self.assertNotIn("private-", json.dumps(result))

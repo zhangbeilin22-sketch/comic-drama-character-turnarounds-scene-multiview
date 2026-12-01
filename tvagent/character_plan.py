@@ -13,6 +13,7 @@ class Sheet:
 _NUM = r"[零一二两三四五六七八九十百\d]+"
 _COUNT = re.compile(
     rf"(?P<count>{_NUM})\s*(?:(?:个|位|名|种)?\s*(?:不同的?|独立的?)?\s*"
+    r"(?P<traits>(?:(?:男性|女性|成年|未成年|年轻|年长|中年|老年|儿童|少年|男|女)(?:的)?\s*)*)"
     r"(?P<people>人物|角色|人(?!像|物|设))|套\s*(?:不同的?)?\s*(?P<looks>穿搭|服装|衣服|造型|衣装|装扮|搭配))"
 )
 _DIGITS = dict(zip("零一二三四五六七八九", range(10)), 两=2)
@@ -37,12 +38,18 @@ def _number(text):
 
 
 def requested_layout(message, selected):
+    closeups = r"(?:双|[两二2](?:张|个|幅|处)?)\s*(?:细节|局部|面部)?特写"
     pattern = (r"(?P<three>(?:只(?:需要|保留|画|要|做)|仅(?:需|要|画)?)[正面侧背、和与及\s/]+[背面]"
-               r"|(?:不要|去掉|取消|不(?:用|要画))\s*(?:大|面部)?特写)"
-               r"|(?P<two>(?:双|[两二2](?:张|个|幅|处)?)\s*(?:细节|局部|面部)?特写)"
+               r"|(?:不要|去掉|取消|别加|不(?:需要|用|要画|加|画))\s*(?:大|面部|细节|局部)?特写)"
+               r"|(?P<negated_two>(?:不需要|不要|不用|不加|不画|去掉|取消|别加)\s*" + closeups + r")"
+               r"|(?P<two>" + closeups + r")"
                r"|(?P<one>(?:保留|加上?|恢复|要)\s*(?:一张|一个)大?特写)")
     for match in re.finditer(pattern, message):
-        selected = {"three": "three_only", "two": "two_closeups", "one": "default"}[match.lastgroup]
+        if match.lastgroup == "negated_two":
+            if selected == "two_closeups":
+                selected = "default"
+        else:
+            selected = {"three": "three_only", "two": "two_closeups", "one": "default"}[match.lastgroup]
     return selected
 
 
@@ -57,14 +64,19 @@ def _split_items(text, count):
 
 
 def _target_count(message):
+    only_one = re.search(
+        r"(?:\A|[。；;\n])\s*(?:请)?(?:只|仅)\s*(?:需要|需|要|画|做|生成|绘制|设计|出|选){0,2}"
+        r"\s*(?:[一1]|单)\s*(?:个|位|名|张)", message
+    )
     for match in _COUNT.finditer(message):
-        if _number(match["count"]) <= 1:
+        if _number(match["count"]) <= 1 or (only_one and match["people"]):
             continue
         before = re.split(r"[，,；;。\n：:]", message[:match.start()])[-1]
         after = message[match.end():].lstrip()
         if re.search(r"不要|避免|并非|而非|不是|不画|不含|禁止|(?:背景|身后|远处|身旁)(?:中|有|里|的|站|出现|\s)*$", before):
             continue
-        if re.match(r"(?:中的?|里面的?)(?:一|1)", after):
+        if re.match(rf"(?:中的?|之中的?|里面的?)\s*(?:任意|任一|其中|第)?\s*(?:{_NUM}|其一)"
+                    r"|之[一二三四五六七八九]|的一员", after):
             continue
         # A group in a biography (e.g. 三人乐队的主唱) does not request more sheets.
         if match["people"] == "人" and after and not re.match(
@@ -101,6 +113,8 @@ def character_sheets(message, outfit, name):
             default_outfit = ""
     common = (before + after).strip(" ：:，,。；;\n")
     common = re.sub(r"^(?:请)?(?:生成|绘制|画出|制作|设计|画|做)\s*[,，：:]?\s*", "", common)
+    if traits := (match["traits"] or "").strip().removesuffix("的"):
+        common = "。".join(filter(None, (common, f"共同人物特征：{traits}")))
     sheets = []
     for i in range(count):
         label = labels[i] if labels else ""
@@ -116,3 +130,30 @@ def character_sheets(message, outfit, name):
             clothes = outfit or f"服装以本角色的身份和已描述的衣着为准。未指定时采用{_COLORS[i % len(_COLORS)]}色系"
         sheets.append(Sheet(short, character, clothes))
     return sheets, looks
+
+
+def resolve_character_plan(message, outfit, name, selected, edited=None, *, revision=False, layout_message=None):
+    layout = requested_layout(message if layout_message is None else layout_message, selected)
+    if edited is None:
+        if revision:
+            return layout, [Sheet(name, message, outfit or "Preserve the previous sheet's wardrobe except for the requested changes.")], False
+        sheets, looks = character_sheets(message, outfit, name)
+        return layout, sheets, looks
+
+    if not isinstance(edited, dict):
+        raise ValueError("人物生成计划格式无效，请重新预览")
+    layout, looks, rows = (edited.get(key) for key in ("layout", "looks", "sheets"))
+    if layout not in ("default", "three_only", "two_closeups") or type(looks) is not bool:
+        raise ValueError("请为人物生成计划选择有效的版式和身份关系")
+    if not isinstance(rows, list) or not 1 <= len(rows) <= (1 if revision else 99):
+        raise ValueError("人物生成计划的张数无效")
+    sheets = []
+    for row in rows:
+        fields = [row.get(key) for key in ("name", "character", "outfit")] if isinstance(row, dict) else []
+        if not fields or not all(isinstance(value, str) for value in fields):
+            raise ValueError("生成计划中每张图的描述格式无效")
+        item_name, character, clothes = (value.strip() for value in fields)
+        if not item_name or not character:
+            raise ValueError("请填写生成计划中每张图的短名和人物描述")
+        sheets.append(Sheet(item_name, character, clothes or "as described above, identical in every view"))
+    return layout, sheets, looks and len(sheets) > 1

@@ -2,9 +2,12 @@
 import io
 import json
 import re
+import shutil
+import zipfile
 from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from urllib.parse import unquote
 
 from PIL import Image, ImageOps, PngImagePlugin
 
@@ -137,24 +140,128 @@ def _original_dir(cache_root, attempt_id):
     return _job_dir(cache_root, origin), origin
 
 
-def load_scene_request(cache_root, attempt_id):
+def load_scene_request(cache_root, attempt_id, *, output_root=None):
     folder, _ = _original_dir(cache_root, attempt_id)
+    if output_root is not None and load_completed_scene(cache_root, attempt_id, output_root=output_root):
+        raise AgentError("该场景任务已经完成。")
     if _read_record(folder / "state.json").get("status") == "completed":
         raise AgentError("该场景任务已经完成。")
     return _read_record(folder / "request.json")
 
 
-def load_completed_scene(cache_root, attempt_id):
+def load_completed_scene(cache_root, attempt_id, *, output_root=None):
     """Find a committed result after service restart, including through any retry ID."""
     try:
         folder, _ = _original_dir(cache_root, attempt_id)
-        state = _read_record(folder / "state.json")
-        if not isinstance(state, dict) or state.get("status") != "completed":
-            return None
         result = _read_record(folder / "result.json")
-        return result if isinstance(result, dict) else None
+        if not isinstance(result, dict):
+            return None
+        state = _read_record(folder / "state.json")
+        if isinstance(state, dict) and state.get("status") == "completed":
+            return result
+        if output_root is None:
+            return None
+        with file_lock(folder / "state.json", wait=False):
+            state = _read_record(folder / "state.json")
+            result = _read_record(folder / "result.json")
+            if not isinstance(state, dict) or not isinstance(result, dict):
+                return None
+            if state.get("status") != "completed":
+                with Image.open(scene_output_path(result, output_root)) as image:
+                    if image.format != "PNG" or image.size != (result.get("width"), result.get("height")):
+                        return None
+                    image.load()
+                _finish_scene_attempt(folder, state)
+            return result
     except (AgentError, OSError, TypeError, KeyError, RecursionError):
         return None
+
+
+def _finish_scene_attempt(folder, state):
+    atomic_json(folder / "state.json", {**state, "status": "completed"})
+    cleanup = [f"frame-{i:02d}.png" for i in range(10)]
+    if not (folder / "originals").is_dir():
+        cleanup.extend(("plan.json", "request.json"))
+    for name in cleanup:
+        try:
+            (folder / name).unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def scene_output_path(result, output_root):
+    url = result.get("imageUrl", "")
+    if not isinstance(url, str) or not url.startswith("/output/imagegen/"):
+        raise AgentError("找不到场景设定图")
+    root = (Path(output_root) / "imagegen").resolve()
+    path = (root / unquote(url.removeprefix("/output/imagegen/"))).resolve()
+    if not path.is_relative_to(root) or path.suffix.lower() != ".png" or not path.is_file():
+        raise AgentError("找不到场景设定图")
+    return path
+
+
+def scene_frame_path(folder, index):
+    return folder / "originals" / f"{index:02d}.png"
+
+
+def load_scene_originals(cache_root, attempt_id, chat_id):
+    folder, _ = _original_dir(cache_root, attempt_id)
+    result = load_completed_scene(cache_root, attempt_id)
+    if not result or not result.get("sceneFrames"):
+        raise AgentError("这个场景尚未保存独立机位")
+    request = _read_record(folder / "request.json")
+    if request.get("chatId") != chat_id:
+        raise AgentError("找不到这个聊天的场景")
+    return folder, request, result
+
+
+def load_scene_rerender(cache_root, attempt_id, chat_id, frame_index):
+    folder, request, result = load_scene_originals(cache_root, attempt_id, chat_id)
+    count = len(result["sceneFrames"])
+    if type(frame_index) is not int or not 1 <= frame_index < count:
+        raise AgentError("请选择一个可重做的场景机位")
+    for index in range(count):
+        if index != frame_index and not scene_frame_path(folder, index).is_file():
+            raise AgentError("场景原图缺失，请重新生成场景设定图")
+    return request
+
+
+def copy_scene_frames(source, target, count, frame_index):
+    for index in range(count):
+        if index == frame_index:
+            continue
+        destination = target / f"frame-{index:02d}.png"
+        if _read_frame(destination) is None:
+            original = scene_frame_path(source, index)
+            if _read_frame(original) is None:
+                raise AgentError("场景原图缺失或损坏，请重新生成场景设定图")
+            with atomic_destination(destination) as staged:
+                shutil.copyfile(original, staged)
+
+
+def archive_scene_frames(folder, frames, prompts, job_id, chat_id):
+    images = []
+    for index, metadata in enumerate(frames):
+        with atomic_destination(scene_frame_path(folder, index)) as staged:
+            shutil.copyfile(folder / f"frame-{index:02d}.png", staged)
+        query = f"id={job_id}&index={index}" + (f"&chatId={chat_id}" if chat_id else "")
+        images.append({"index": index, "imageUrl": "/api/scene-frame?" + query,
+                       "prompt": metadata.get("effective_prompt") or prompts[index], "seed": metadata["seed"],
+                       "width": metadata["size"][0], "height": metadata["size"][1]})
+    return images
+
+
+def write_scene_zip(output, folder, result, output_root):
+    with zipfile.ZipFile(output, mode="w", compression=zipfile.ZIP_DEFLATED) as archive:
+        archive.write(scene_output_path(result, output_root), "场景设定图.png")
+        prompt_records = []
+        for frame in result["sceneFrames"]:
+            index = frame["index"]
+            label = "主图" if index == 0 else f"机位{index:02d}"
+            archive.write(scene_frame_path(folder, index), f"原图/{label}.png")
+            seed = f" · seed {frame['seed']}" if frame["seed"] is not None else ""
+            prompt_records.append(f"{label} · {frame['width']}×{frame['height']}{seed}\n{frame['prompt']}")
+        archive.writestr("实际提示词.txt", "\n\n".join(prompt_records) + "\n")
 
 
 @contextmanager
@@ -181,21 +288,26 @@ def start_scene_attempt(cache_root, job_id, effective_body, *, retry_of=None):
             atomic_json(folder / "state.json", {**state, "status": "failed"})
             raise
         else:
-            atomic_json(folder / "state.json", {**state, "status": "completed"})
-            # A final sheet has already been committed. A busy preview or scanner
-            # may still hold a frame on Windows and should not invalidate that result.
-            for name in ["plan.json", "request.json", *(f"frame-{i:02d}.png" for i in range(10))]:
-                try:
-                    (folder / name).unlink(missing_ok=True)
-                except OSError:
-                    pass
+            _finish_scene_attempt(folder, state)
 
 
-def _scene_frame(path, render, prompt, inputs, index):
-    if path.is_file():
+def _read_frame(path):
+    try:
         with Image.open(path) as source:
             metadata = json.loads(source.info["scene_frame"])
+            if (not isinstance(metadata, dict) or metadata.get("size") != list(source.size) or
+                    "seed" not in metadata or not isinstance(metadata.get("effective_prompt", ""), str)):
+                return None
             return source.convert("RGB"), metadata
+    except (OSError, ValueError, KeyError, SyntaxError, Image.DecompressionBombError):
+        return None
+
+
+def _scene_frame(path, render, prompt, inputs, index, cached=None):
+    if cached is None:
+        cached = _read_frame(path)
+    if cached is not None:
+        return cached
     raw, metadata = render(prompt, inputs, index)
     with Image.open(io.BytesIO(raw)) as source:
         frame = source.convert("RGB")
@@ -232,16 +344,21 @@ def generate_sheet(prompts, refs, width, height, render, *, checkpoint_dir=None,
         else:
             atomic_json(manifest, plan)
         master = folder / "frame-00.png"
+        cached_master = _read_frame(master)
+        if cached_master is None:
+            # Existing camera frames describe the old master.
+            for index in range(1, len(prompts)):
+                (folder / f"frame-{index:02d}.png").unlink(missing_ok=True)
         # A saved revision source is the finished contact sheet. Feed its master
         # panel to the editor so the grid and camera thumbnails never enter the image prompt.
-        if revision_sheet and not master.is_file():
+        if revision_sheet and cached_master is None:
             with TemporaryDirectory(prefix="beibei-master-", dir=folder) as staging:
                 base = Path(staging) / "previous-master.png"
                 with Image.open(refs[0]) as previous:
                     previous.crop(_master_box(*previous.size)).save(base, format="PNG")
                 first_frame = _scene_frame(master, render, prompts[0], [str(base), *refs[1:]], 0)
         else:
-            first_frame = _scene_frame(master, render, prompts[0], refs, 0)
+            first_frame = _scene_frame(master, render, prompts[0], refs, 0, cached_master)
         for i, prompt in enumerate(prompts):
             frame, metadata = first_frame if i == 0 else _scene_frame(
                 folder / f"frame-{i:02d}.png", render, prompt, [str(master)], i)

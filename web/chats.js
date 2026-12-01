@@ -9,10 +9,12 @@ const chatUpdates=typeof BroadcastChannel==='function'?new BroadcastChannel('thr
 const referenceUploads=new WeakMap();
 const observing=new WeakSet();
 const submitting=new WeakSet();
+const planning=new Set();
 const acknowledgements=new Map();
 const deletingChats=new Set();
 const attemptedDeletes=new Set();
 function deletionPending(c){return c.deleteRequested||deletingChats.has(c.id);}
+function revisionTarget(c){return c?.draft.revisionSelection||c?.lastImage;}
 function resumeDeletes(){
   for(const c of chats)if(c.deleteRequested&&!attemptedDeletes.has(c.id))deleteChat(c);
 }
@@ -81,7 +83,7 @@ async function syncChats(){
       const row=byId.get(c.id);
       if(row?.deleteRequested&&!c.deleteRequested){c.deleteRequested=true;if(c===active)activeChanged=true;}
       // Keep live object references used by upload and progress handlers.
-      if(!row||referenceUploads.has(c)||c.messages.some(m=>submitting.has(m)||observing.has(m)))continue;
+      if(!row||planning.has(c.id)||referenceUploads.has(c)||c.messages.some(m=>submitting.has(m)||observing.has(m)))continue;
       if(JSON.stringify(c)!==JSON.stringify(row)){
         Object.assign(c,row);
         if(c===active)activeChanged=true;
@@ -148,6 +150,8 @@ function chatResourceManifest(records){
       collectPath(request.revisionImage);collectPath(request.revisionUrl);
       if(request.revisionOf)jobs.add(request.revisionOf);
       if(request.retryOf)jobs.add(request.retryOf);
+      if(request.replayOf)jobs.add(request.replayOf);
+      if(request.rerenderOf)jobs.add(request.rerenderOf);
     }
     function collectResult(result){
       if(!result)return;
@@ -158,6 +162,8 @@ function chatResourceManifest(records){
     for(const ref of chat.refs||[])collectRef(ref);
     collectPath(chat.lastImage?.url);
     if(chat.lastImage?.id)jobs.add(chat.lastImage.id);
+    collectPath(chat.draft?.revisionSelection?.url);
+    if(chat.draft?.revisionSelection?.id)jobs.add(chat.draft.revisionSelection.id);
     collectRequest(chat.lastImage?.settings);collectRequest(chat.draft);
     for(const m of chat.messages||[]){
       if(m.jobId)jobs.add(m.jobId);
@@ -265,11 +271,12 @@ function selectChat(c){
   $('sizeSel').value=size;
   if(!$('sizeSel').value)$('sizeSel').value='1672x941';
   if(!$('styleSel').value)$('styleSel').selectedIndex=0;
-  if(c.draft.reviseCheck&&c.lastImage?.settings&&c.draft.revisionUrl!==c.lastImage.url)
-    restoreRevisionSettings(c.lastImage);
+  const target=revisionTarget(c);
+  if(c.draft.reviseCheck&&target?.settings&&c.draft.revisionUrl!==target.url)
+    restoreRevisionSettings(target);
   updateStylePicker();
   updateStatus();
-  $('reviseCheck').disabled=!c.lastImage;
+  $('reviseCheck').disabled=!target;
   renderRefs();renderConversation();navigation();
   if(repository.db)try{sessionStorage.setItem('threeviews.active',c.id);}catch{}
 }
@@ -295,22 +302,28 @@ function renderConversation(){
   }
   for(const m of current.messages){
     const node=addMessage(m.role,m.text||'',m.refs);
-    if(m.result){
-      const images=m.result.results?.length?m.result.results:[m.result];
-      if(!m.failed)node.bubble.textContent='';
+    if(m.result||m.partialResults?.length){
+      const images=m.result?(m.result.results?.length?m.result.results:[m.result]):m.partialResults;
+      if(m.result&&!m.failed&&!m.pending)node.bubble.textContent='';
       images.forEach((item,i)=>{
-        const select=()=>chooseRevision(current,m,item);
-        renderDone(node,item,images.length>1?`第 ${i+1} 张 · ${item.name||'角色设定'}`:'',select);
+        renderDone(node,item,images.length>1?`第 ${i+1} 张 · ${item.name||'角色设定'}`:'',{chat:current,message:m});
       });
     }
     if((m.failed||m.retryable)&&m.request&&!current.messages.some(item=>item.pending)&&!m.replaced){
       const retry=document.createElement('button');retry.className='btn btn-sm';
       if(!m.jobId&&m.request.submissionId)retry.textContent='重新确认提交';
-      else if(m.retryable)retry.textContent='从已完成机位继续';
+      else if(m.retryable)retry.textContent=m.retryMode==='character'?'从未完成人物继续':'从已完成机位继续';
       else retry.textContent=m.result?.results?.length?'按原设置重新生成整批':'按原设置重新生成';
       retry.disabled=deletionPending(current);
       retry.onclick=()=>retryRequest(current,m);
       node.div.append(retry);
+    }
+    if(m.result?.replayFingerprint&&m.request&&!current.messages.some(item=>item.pending)&&!deletionPending(current)){
+      const actions=document.createElement('div');
+      actions.className='actions';
+      if(m.result.replaySupported&&m.result.replaySeed!=null)actions.append(studioButton('使用原种子复现',()=>retryRequest(current,m,'exact')));
+      actions.append(studioButton('生成随机变体',()=>retryRequest(current,m,'variant')));
+      node.div.append(actions);
     }
     if(m.pending){const spin=document.createElement('span');spin.className='spin';node.bubble.prepend(spin);}
   }
@@ -320,13 +333,16 @@ function controls(){
   const m=current.messages.find(m=>m.pending);
   const uploading=referenceUploads.has(current);
   const deleting=deletionPending(current);
+  const previewing=planning.has(current.id);
   $('fileInput').disabled=deleting;
-  $('sendBtn').disabled=!!m||uploading||deleting;$('sendBtn').hidden=!!m;
-  $('sendBtn').textContent=uploading?'正在添加图片…':'生成 ↑';
+  $('referenceControl').disabled=deleting;
+  $('sendBtn').disabled=!!m||uploading||deleting||previewing;$('sendBtn').hidden=!!m;
+  $('sendBtn').textContent=uploading?'正在添加图片…':previewing?'正在准备预览…':'生成 ↑';
   $('stopBtn').hidden=!m;$('stopBtn').disabled=!m?.jobId||m.stopping||m.saving||deleting;
   $('stopBtn').textContent=m?.saving?'正在保存…':m?.stopping?'正在停止…':'■ 停止生成';
-  $('reviseCheck').disabled=!current.lastImage;
-  $('revisionLabel').textContent=$('reviseCheck').checked&&current.lastImage?.name?'修改：'+current.lastImage.name:'基于上张修改';
+  const target=revisionTarget(current);
+  $('reviseCheck').disabled=!target;
+  $('revisionLabel').textContent=$('reviseCheck').checked&&target?.name?'修改：'+target.name:'基于上张修改';
 }
 function changed(c){
   if(!chats.includes(c))return;
@@ -342,7 +358,7 @@ function renderRefs(){
     const img=document.createElement('img');img.src=r.url;img.alt='';
     let usage='参考';
     if(current.mode==='scene')usage=i===0?'场景':'补充';
-    else if(current.mode==='free')usage='图 '+(i+1+Number($('reviseCheck').checked&&!!current.lastImage));
+    else if(current.mode==='free')usage='图 '+(i+1+Number($('reviseCheck').checked&&!!revisionTarget(current)));
     else if((current.mode||'character')==='character')usage=$('reviseCheck').checked?'修改参考':i===0?'身份':'画风 / 版式';
     const label=document.createElement('span');label.textContent=usage+' · '+r.name.slice(0,14);
     const del=document.createElement('button');del.textContent='×';del.ariaLabel='移除 '+r.name;
@@ -351,7 +367,7 @@ function renderRefs(){
   });
 }
 async function upload(c,files){
-  if(c.mode==='free'&&c.refs.length+files.length+Number(!!(c.draft.reviseCheck&&c.lastImage))>state.maxReferences){
+  if(c.refs.length+files.length+Number(!!(c.draft.reviseCheck&&revisionTarget(c)))>state.maxReferences){
     toast('输入图最多 '+state.maxReferences+' 张（含用于修改的上张图）');return;
   }
   for(const file of files){
@@ -369,9 +385,9 @@ async function upload(c,files){
   }
 }
 function isReferenceImage(file){
-  if(/^image\/(avif|bmp|x-(?:ms-)?bmp|gif|heic|heif|vnd\.microsoft\.icon|x-icon|jpeg|pjpeg|png|x-png|tiff|webp)$/i.test(file.type))return true;
+  if(/^image\/(avif|bmp|x-(?:ms-)?bmp|gif|vnd\.microsoft\.icon|x-icon|jpeg|pjpeg|png|x-png|tiff|webp)$/i.test(file.type))return true;
   const unknownType=!file.type||file.type==='application/octet-stream';
-  return unknownType&&/\.(avif|bmp|gif|heic|heif|ico|jfif|jpe?g|png|tiff?|webp)$/i.test(file.name);
+  return unknownType&&/\.(avif|bmp|gif|ico|jfif|jpe?g|png|tiff?|webp)$/i.test(file.name);
 }
 function addReferenceFiles(files){
   const c=current;
@@ -430,10 +446,10 @@ function restoreRevisionSettings(source,draftAtSend){
   updateH3Size();updateStatus();updateStylePicker();updateSceneSample();renderRefs();
 }
 function chooseRevision(c,m,item){
-  c.lastImage=revisionSource(m,item);
+  c.draft.revisionSelection=revisionSource(m,item);
   c.draft.reviseCheck=true;$('reviseCheck').checked=true;
-  restoreRevisionSettings(c.lastImage);controls();persist(c);$('messageInput').focus();
-  toast('已选作修改参考'+(c.lastImage.name?' · '+c.lastImage.name:''));
+  restoreRevisionSettings(c.draft.revisionSelection);controls();persist(c);$('messageInput').focus();
+  toast('已选作修改参考'+(c.draft.revisionSelection.name?' · '+c.draft.revisionSelection.name:''));
 }
 function acknowledgeDraft(c,m){
   if(!m.submitted||m.acknowledged)return;
@@ -458,13 +474,14 @@ async function pollJob(c,m){
       const before=m.text;
       const hasNewImages=job.results?.length>(m.partialResults?.length||0);
       if(hasNewImages)m.partialResults=job.results;
+      if(job.replayFingerprint)m.replayFingerprint=job.replayFingerprint;
       m.text=job.progress||'排队中…';m.stopping=job.status==='cancelling';m.saving=job.status==='saving';
       if(job.status==='done'){
         m.pending=false;m.result=job;
         const image=job.results?.find(item=>item.imageUrl)||job;
         if(image.imageUrl){
           c.lastImage=revisionSource(m,image);
-          if(c===current&&c.draft.reviseCheck)restoreRevisionSettings(c.lastImage,m.submitted?.settings);
+          if(c===current&&c.draft.reviseCheck&&!c.draft.revisionSelection)restoreRevisionSettings(c.lastImage,m.submitted?.settings);
         }
         let parentId=m.retriedJob||m.request?.retryOf;
         while(parentId){
@@ -474,7 +491,7 @@ async function pollJob(c,m){
         }
       }else if(job.status==='error'||job.status==='cancelled'){
         m.pending=false;
-        m.failed=true;m.retryable=!!job.retryable;
+        m.failed=true;m.retryable=!!job.retryable;m.retryMode=job.retryMode;
         if(job.results?.length)m.result=job;
         else if(m.partialResults?.length)m.result={results:m.partialResults};
         if(job.error)m.text+='：'+job.error;
@@ -510,22 +527,26 @@ async function submitJob(c,m,body){
     if(acknowledgements.get(c.id)===accepted)acknowledgements.delete(c.id);
   }
 }
-async function retryRequest(c,previous){
+async function retryRequest(c,previous,replay){
   if(c.messages.some(m=>m.pending)||deletionPending(c)||previous.replaced)return;
   if(!previous.jobId&&previous.request.submissionId){
     previous.pending=true;previous.text='正在确认提交…';changed(c);
     await submitJob(c,previous,previous.request);return;
   }
   const messageId=crypto.randomUUID();
-  const body={...previous.request,chatId:c.id,submissionId:messageId};
-  if(previous.retryable)body.retryOf=previous.jobId;
-  else delete body.retryOf;
-  const m={messageId,role:'assistant',text:previous.retryable?'正在恢复场景机位…':'正在重新提交…',pending:true,
-    request:body,acknowledged:true,retriedJob:previous.jobId,submitted:previous.submitted,cloud:previous.cloud};
+  const {draftId,replayOf,replayExact,retryOf,...request}=previous.request;
+  const body={...request,chatId:c.id,submissionId:messageId};
+  if(previous.retryable&&!replay)body.retryOf=previous.jobId;
+  else if(previous.jobId&&(replay||previous.replayFingerprint||previous.result?.replayFingerprint)){
+    body.replayOf=previous.jobId;
+    if(replay==='exact')body.replayExact=true;
+  }
+  const m={messageId,role:'assistant',text:previous.retryable?'正在恢复生成进度…':'正在重新提交…',pending:true,
+    request:body,acknowledged:true,retriedJob:replay?null:previous.jobId,submitted:previous.submitted,cloud:previous.cloud};
   c.messages.push(m);changed(c);await submitJob(c,m,body);
 }
 async function send(){
-  const c=current;if(!c||deletionPending(c)||c.messages.some(m=>m.pending))return;
+  const c=current;if(!c||planning.has(c.id)||deletionPending(c)||c.messages.some(m=>m.pending))return;
   if(referenceUploads.has(c)){toast('参考图正在上传，请稍候再发送');return;}
   const mode=c.mode||'character';
   const input=$('messageInput').value;
@@ -542,9 +563,9 @@ async function send(){
     toast('已选择透明背景，请切换支持透明输出的接口，或手动选择纯白背景。');return;
   }
   if(!validSampling())return;
-  const previous=$('reviseCheck').checked?c.lastImage:null;
+  const previous=$('reviseCheck').checked?revisionTarget(c):null;
   const refs=c.refs;
-  if(mode==='free'&&refs.length+Number(!!previous)>state.maxReferences){
+  if(refs.length+Number(!!previous)>state.maxReferences){
     toast('输入图最多 '+state.maxReferences+' 张（含用于修改的上张图）');return;
   }
   if(h3Free){
@@ -563,20 +584,38 @@ async function send(){
   if(mode==='scene')body.scene_views=Number($('sceneViews').value);
   if(mode==='character')Object.assign(body,{layout:$('layoutSel').value,background:$('backgroundSel').value});
   const visibleMessage=imageOnly?'使用参考图生成':message;
-  if(!c.messages.length)c.title=(body.name||visibleMessage.trim()).slice(0,24);
   // Clicking Generate after a lost response should confirm the original operation.
   const unconfirmed=c.messages.findLast(m=>{
     if(m.jobId||!m.failed||!m.request?.submissionId)return false;
-    const {chatId,submissionId,...original}=m.request;
+    const {chatId,submissionId,draftId,characterPlan,...original}=m.request;
     return JSON.stringify(original)===JSON.stringify(body);
   });
   if(unconfirmed){await retryRequest(c,unconfirmed);return;}
-  const messageId=crypto.randomUUID();
+  const submitted={input,refs:body.references,settings:{...c.draft}};
+  let messageId;
+  planning.add(c.id);controls();
+  try{
+    if(!promptOnly){
+      const plan=await showGenerationPlan(c,body);
+      if(!plan)return;
+      if(plan.characterPlan)body.characterPlan=plan.characterPlan;
+    }
+    const draftKey=JSON.stringify([submitted.settings.messageEdit,body]);
+    const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(draftKey));
+    const identity=Array.from(new Uint8Array(digest),byte=>byte.toString(16).padStart(2,'0')).join('');
+    messageId='generation_'+identity;
+    body.draftId=identity;
+  }catch(e){toast(e.message);return;}
+  finally{planning.delete(c.id);if(current===c)controls();}
+  if(!chats.includes(c)||deletionPending(c)||c.messages.some(m=>m.pending))return;
+  if(!c.messages.length)c.title=(body.name||visibleMessage.trim()).slice(0,24);
+  if(c.messages.some(m=>m.messageId===messageId))messageId=crypto.randomUUID();
+  if(c.messages.some(m=>m.request?.draftId===body.draftId))delete body.draftId;
   body.chatId=c.id;body.submissionId=messageId;
   const m={messageId,role:'assistant',text:'正在提交…',pending:true,request:body,
-    submitted:{input,refs:body.references,settings:{...c.draft}},cloud:body.provider!=='comfyui'&&!body.promptOnly};
-  c.draft.messageInput=input;
-  c.messages.push({messageId:crypto.randomUUID(),role:'user',text:visibleMessage,refs:[...refs]},m);
+    submitted,cloud:body.provider!=='comfyui'&&!body.promptOnly};
+  if(c.draft.messageEdit===submitted.settings.messageEdit)c.draft.messageInput=input;
+  c.messages.push({messageId:'user_'+messageId,role:'user',text:visibleMessage,refs:[...refs]},m);
   changed(c);await submitJob(c,m,body);
 }
 $('stopBtn').onclick=async()=>{
@@ -599,6 +638,7 @@ $('modeSel').onchange=e=>{
 $('newChat').onclick=()=>{if(!current)return;const c=makeChat();chats.unshift(c);selectChat(c);persist(c);$('messageInput').focus();};
 $('mobileChats').onchange=e=>selectChat(chats.find(c=>c.id===e.target.value));
 $('fileInput').onchange=e=>{addReferenceFiles([...e.target.files]);e.target.value='';};
+$('referenceControl').onclick=()=>$('fileInput').click();
 $('messageInput').addEventListener('paste',e=>{
   if(!current||!e.clipboardData)return;
   const {files,items}=e.clipboardData;
@@ -631,7 +671,8 @@ for(const id of [...draftFields,...canvasFields,...Object.keys(h3Fields)])$(id).
   if(!current)return;const el=$(id);current.draft[id]=el.type==='checkbox'?el.checked:el.value;
   if(id==='messageInput')current.draft.messageEdit=crypto.randomUUID();
   if(id==='reviseCheck'){
-    if(el.checked)restoreRevisionSettings(current.lastImage);
+    if(el.checked)restoreRevisionSettings(revisionTarget(current));
+    else if(current.draft.revisionSelection)current.draft.revisionSelection=null;
     renderRefs();controls();
   }
   persist(current);

@@ -76,31 +76,34 @@ def connection(p, body):
     return url, new_key
 
 
-def write_env(path, updates):
+def write_env(path, updates, *, update_process=True):
     """Replace all fields together, retaining unrelated settings and comments."""
     if not updates:
         return
     if not all(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", k) for k in updates):
         raise AgentError("配置中的环境变量名无效")
-    with file_lock(path):
-        remaining = dict(updates)
-        lines = []
-        for line in path.read_text(encoding="utf-8-sig").splitlines() if path.exists() else []:
-            key, sep, _ = line.partition("=")
-            key = key.strip()
-            if sep and key in updates:
-                if key in remaining:
-                    lines.append(f"{key}={remaining.pop(key)}")
-            else:
-                lines.append(line)
-        lines.extend(f"{key}={value}" for key, value in remaining.items())
-        with atomic_destination(path) as tmp_path:
-            tmp_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    remaining = dict(updates)
+    lines = []
+    for line in path.read_text(encoding="utf-8-sig").splitlines() if path.exists() else []:
+        key, sep, _ = line.partition("=")
+        key = key.strip()
+        if sep and key in updates:
+            if key in remaining:
+                lines.append(f"{key}={remaining.pop(key)}")
+        else:
+            lines.append(line)
+    lines.extend(f"{key}={value}" for key, value in remaining.items())
+    with atomic_destination(path) as tmp_path:
+        tmp_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    if update_process:
         os.environ.update(updates)
 
 
 def save_profile(cfg, body, env_path):
-    with PROFILE_LOCK:
+    with PROFILE_LOCK, file_lock(env_path):
+        persistent = cfg.get('_env_path') is not None
+        if persistent:
+            cfg = {**cfg, '_env_path': env_path}
         name = body.get("provider")
         p = cloud_profile(cfg, name)
         url, key = connection(p, body)
@@ -119,7 +122,7 @@ def save_profile(cfg, body, env_path):
                 # Another running studio may have saved a different destination.
                 # Commit the key with the URL the user actually saw in this window.
                 updates[p["base_url_env"]] = url
-        write_env(env_path, updates)
+        write_env(env_path, updates, update_process=not persistent)
         return public_profile(cfg, name)
 
 

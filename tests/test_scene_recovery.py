@@ -159,4 +159,5 @@ def test_cloud_job_resumes_only_missing_frames_after_server_restart(tmp_path, mo
         assert calls[4] == calls[5]
     path = tmp_path / "output" / "imagegen"
     assert len(list(path.rglob("*.png"))) == 1
-    assert not list((tmp_path / "cache").rglob("*.png"))
+    assert not list((tmp_path / "cache").rglob("frame-*.png"))
+    assert len(list((tmp_path / "cache").rglob("originals/*.png"))) == 5

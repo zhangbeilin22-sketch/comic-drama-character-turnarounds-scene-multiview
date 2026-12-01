@@ -23,6 +23,8 @@ _SCENE_ITEM = re.compile(r"(?:attempt|state|request|result|plan)\.json|frame-0[0
 _SCHEMA = """
 CREATE TABLE IF NOT EXISTS chats (id TEXT PRIMARY KEY, state TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS jobs (id TEXT PRIMARY KEY, chat TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS job_stops (id TEXT PRIMARY KEY);
+CREATE TABLE IF NOT EXISTS job_intents (chat TEXT, digest TEXT, job TEXT, PRIMARY KEY(chat,digest));
 CREATE TABLE IF NOT EXISTS assets (
  kind TEXT NOT NULL, name TEXT NOT NULL, owner TEXT, stamp TEXT, record TEXT,
  PRIMARY KEY(kind,name));
@@ -91,6 +93,33 @@ class ChatFiles:
 
     def pending_deletions(self):
         return [row[0] for row in self._read("SELECT id FROM chats WHERE state='closing'")]
+
+    def open_jobs(self, chat_id=None):
+        if chat_id is not None:
+            _identifier(chat_id, _CHAT)
+        query = "SELECT jobs.id,jobs.chat FROM jobs JOIN chats ON chats.id=jobs.chat WHERE chats.state='open'"
+        return self._read(query) if chat_id is None else self._read(query + " AND jobs.chat=?", (chat_id,))
+
+    def job_owner(self, job_id):
+        _identifier(job_id, _JOB)
+        rows = self._read("SELECT jobs.chat FROM jobs JOIN chats ON chats.id=jobs.chat "
+                          "WHERE jobs.id=? AND chats.state='open'", (job_id,))
+        return rows[0][0] if rows else None
+
+    def request_job_stop(self, job_id):
+        _identifier(job_id, _JOB)
+        with self.locked() as tx:
+            tx.conn.execute("INSERT OR IGNORE INTO job_stops SELECT jobs.id FROM jobs JOIN chats "
+                            "ON chats.id=jobs.chat WHERE jobs.id=? AND chats.state='open'", (job_id,))
+
+    def job_should_stop(self, chat_id, job_id):
+        try:
+            return bool(self._read("SELECT 1 FROM chats WHERE id=? AND state!='open' "
+                                   "UNION ALL SELECT 1 FROM job_stops WHERE id=?", (chat_id, job_id)))
+        except sqlite3.OperationalError as exc:
+            if "no such table: job_stops" not in str(exc):
+                raise
+            return self.is_closed(chat_id)
 
     def deletion_result(self, chat_id):
         if not self._read("SELECT 1 FROM chats WHERE id=? AND state='deleted'", (chat_id,)):
@@ -168,8 +197,10 @@ class ChatFiles:
                 path = self._lease_path(job_id)
                 path.with_name("." + path.name + ".lock").unlink(missing_ok=True)
                 tx.conn.execute("DELETE FROM inspected_scenes WHERE job=?", (job_id,))
+                tx.conn.execute("DELETE FROM job_stops WHERE id=?", (job_id,))
             tx.conn.execute("DELETE FROM holders WHERE chat=?", (chat_id,))
             tx.conn.execute("DELETE FROM jobs WHERE chat=?", (chat_id,))
+            tx.conn.execute("DELETE FROM job_intents WHERE chat=?", (chat_id,))
             tx.conn.execute("UPDATE chats SET state='deleted' WHERE id=?", (chat_id,))
         return counts
 
@@ -271,6 +302,15 @@ class _ChatTransaction:
         if row and row[0] != self.chat:
             raise AgentError("任务编号已经关联到其他聊天。")
         self.conn.execute("INSERT OR IGNORE INTO jobs VALUES (?,?)", (job_id, self.chat))
+
+    def job_for_intent(self, digest):
+        row = self.conn.execute("SELECT job FROM job_intents WHERE chat=? AND digest=?",
+                                (self.chat, digest)).fetchone()
+        return row[0] if row else None
+
+    def set_job_intent(self, digest, job_id):
+        self.conn.execute("INSERT OR REPLACE INTO job_intents VALUES (?,?,?)",
+                          (self.chat, digest, job_id))
 
     def _key(self, value):
         if not isinstance(value, (str, Path)):

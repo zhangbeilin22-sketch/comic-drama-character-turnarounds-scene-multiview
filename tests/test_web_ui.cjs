@@ -32,6 +32,8 @@ async function workspace(t, responder){
       const body=route.request().method()==='POST'&&file!=='/api/upload'?route.request().postDataJSON():null;
       requests.push({file,body,search:url.searchParams});
       const reply=await responder?.(file,body,url);
+      if(!reply&&file==='/api/plan')return route.fulfill({json:{mode:'character',count:1,requestCount:1,provider:body.provider,cloud:body.provider==='cloud',
+        layout:body.layout,looks:false,sheets:[{name:body.name||'人物',character:body.message,outfit:body.outfit||''}]}});
       return route.fulfill(reply||{status:404,json:{error:'missing fixture'}});
     }
     if(file==='/'||file.startsWith('/web/')){
@@ -46,6 +48,12 @@ async function workspace(t, responder){
     return page;
   }
   return {context,requests,open};
+}
+
+async function generate(page){
+  await page.locator('#sendBtn').click();
+  if(await page.locator('#planDialog').isVisible())await page.locator('#confirmPlan').click();
+  await page.waitForFunction(()=>!planning.has(current.id));
 }
 
 test('migrates v1, merges stale edits and prevents deleted conversations from reappearing',async t=>{
@@ -100,9 +108,9 @@ test('shows partial results and preserves the selected transparent background on
   await page.locator('#providerSel').selectOption('cloud');
   assert.equal(await page.locator('#backgroundSel').inputValue(),'transparent');
   await page.locator('#messageInput').fill('三个人物');
-  await page.locator('#sendBtn').click();
+  await generate(page);
   assert.equal(app.requests.filter(r=>r.file==='/api/generate').length,0);
-  await page.locator('#backgroundSel').selectOption('white');await page.locator('#sendBtn').click();
+  await page.locator('#backgroundSel').selectOption('white');await generate(page);
   await page.getByText('第一张提示词',{exact:true}).waitFor();
   assert.equal(await page.getByRole('link',{name:'下载 PNG'}).count(),1);
   assert.equal(await page.locator('#messageInput').inputValue(),'');
@@ -124,12 +132,12 @@ test('keeps failed drafts and attachments, displays a batch and revises a chosen
   const page=await app.open();
   await page.locator('#fileInput').setInputFiles({name:'face.png',mimeType:'image/png',buffer:Buffer.from([1])});
   await page.waitForFunction(()=>document.querySelector('#refChips img'));
-  await page.locator('#sendBtn').click();
+  await generate(page);
   await page.getByText('提交失败：暂时离线',{exact:true}).waitFor();
   assert.equal(await page.locator('#refChips img').count(),1);
   assert.deepEqual(app.requests.find(r=>r.file==='/api/generate').body.references,['upload-token']);
   await page.locator('#messageInput').fill('两个人物');
-  await page.locator('#sendBtn').click();
+  await generate(page);
   const edit=page.getByRole('button',{name:'基于此图修改'});
   await edit.nth(1).click();
   assert.equal(await page.locator('#layoutSel').inputValue(),'three_only');
@@ -139,7 +147,7 @@ test('keeps failed drafts and attachments, displays a batch and revises a chosen
   await page.locator('#chatList button').filter({hasText:'依照上传'}).first().click();
   assert.equal(await page.locator('#layoutSel').inputValue(),'three_only');
   await page.locator('#messageInput').fill('只改袖口');
-  await page.locator('#sendBtn').click();
+  await generate(page);
   await page.waitForFunction(()=>current.messages.at(-1).result);
   const revision=app.requests.filter(r=>r.file==='/api/generate').at(-1).body;
   assert.equal(revision.revisionImage,'/output/2.png');
@@ -157,7 +165,7 @@ test('H3 character uploads and revisions show the edit workflow without locking 
   });
   const page=await app.open();
   await page.locator('#messageInput').fill('餐厅服务员');
-  await page.locator('#sendBtn').click();
+  await generate(page);
   const chooseImage=page.getByRole('button',{name:'基于此图修改'});
   await chooseImage.waitFor();
   await page.locator('.parameters summary').first().click();
@@ -186,7 +194,7 @@ test('H3 character uploads and revisions show the edit workflow without locking 
   assert.equal(await workflow.textContent(),'text-clip');
   await page.locator('#reviseCheck').check();
   await page.locator('#messageInput').fill('换成制服裙');
-  await page.locator('#sendBtn').click();
+  await generate(page);
   await page.waitForFunction(()=>current.messages.filter(m=>m.result).length===2);
   const revision=app.requests.filter(r=>r.file==='/api/generate').at(-1).body;
   assert.equal(revision.revisionImage,'/output/character.png');
@@ -202,7 +210,7 @@ test('H3 scene main images follow the inputs and subsequent views always use the
   const page=await app.open();
   await page.locator('#modeSel').selectOption('scene');
   await page.locator('#messageInput').fill('山间候车室');
-  await page.locator('#sendBtn').click();
+  await generate(page);
   await page.getByRole('button',{name:'基于此图修改'}).waitFor();
   await page.locator('.parameters summary').first().click();
   const model=page.locator('#localModelSel'),hint=page.locator('#h3EditHint'),workflow=page.locator('#h3Workflow');
@@ -257,6 +265,10 @@ test('routes local free uploads to H3 edit, preserving order, settings and the t
   await page.reload();
   await page.getByText('MiniMax H3 图片编辑 · 2 张输入图').waitFor();
   await page.locator('#sendBtn').click();
+  await page.getByText(/成品 1664×960 px · 预计 1 次生图/).waitFor();
+  await page.getByText('ref_1.png（图 1 · 编辑底图）',{exact:true}).waitFor();
+  await page.getByText('ref_2.png（图 2 · 参考图）',{exact:true}).waitFor();
+  await page.locator('#confirmPlan').click();
   await page.getByRole('button',{name:'基于此图修改'}).waitFor();
   const body=app.requests.find(r=>r.file==='/api/generate').body;
   assert.equal(body.local_model,'h3');assert.equal(body.message,'');
@@ -272,7 +284,7 @@ test('routes local free uploads to H3 edit, preserving order, settings and the t
   assert.equal(await page.locator('#h3EditHint').isVisible(),false);
   assert.equal(await page.locator('#localModelSel').inputValue(),'qwen');
   await page.locator('#messageInput').fill('蓝色天空');
-  await page.locator('#sendBtn').click();
+  await generate(page);
   await page.waitForFunction(()=>current.messages.filter(m=>m.result).length===2);
   const plain=app.requests.filter(r=>r.file==='/api/generate')[1].body;
   assert.equal(plain.local_model,'qwen');assert.deepEqual(plain.references,[]);assert.equal(plain.minimax_h3,undefined);
@@ -300,14 +312,14 @@ test('clears only the accepted message and attachments while the job is running'
     await page.locator('#fileInput').setInputFiles({name,mimeType:'image/png',buffer:Buffer.from([1])});
     await page.waitForFunction(()=>!referenceUploads.has(current));
   }
-  await attach('first.png');await page.locator('#messageInput').fill('第一条');await page.locator('#sendBtn').click();
+  await attach('first.png');await page.locator('#messageInput').fill('第一条');await generate(page);
   await page.locator('#messageInput').fill('我的下一条');await attach('next.png');accept();
   await page.waitForFunction(()=>current.messages.at(-1).jobId);
   assert.equal(await page.locator('#messageInput').inputValue(),'我的下一条');
   assert.equal(await page.locator('#refChips img').count(),1);
   assert.equal(await page.locator('#refChips img').getAttribute('src'),'/uploads/ref_2.png');
   finish();await page.getByText('完成',{exact:true}).waitFor();
-  await page.locator('#sendBtn').click();await page.waitForFunction(()=>current.messages.at(-1).jobId);
+  await generate(page);await page.waitForFunction(()=>current.messages.at(-1).jobId);
   assert.equal(await page.locator('#messageInput').inputValue(),'');
   assert.equal(await page.locator('#refChips img').count(),0);
   assert.equal(await page.locator('#stopBtn').isVisible(),true);finish();
@@ -323,9 +335,9 @@ test('reuses submission id after a lost reply and assigns a new one to retry a c
     if(file==='/api/job')return {json:attempts===2?{status:'error',error:'算力不足'}:{status:'done',prompt:'已重新生成'}};
   });
   const page=await app.open();await page.locator('#messageInput').fill('蓝衣青年');
-  await page.locator('#sendBtn').click();await page.getByRole('button',{name:'重新确认提交'}).waitFor();
+  await generate(page);await page.getByRole('button',{name:'重新确认提交'}).waitFor();
   assert.equal(await page.locator('#messageInput').inputValue(),'蓝衣青年');
-  await page.locator('#sendBtn').click();await page.getByRole('button',{name:'按原设置重新生成'}).waitFor();
+  await generate(page);await page.getByRole('button',{name:'按原设置重新生成'}).waitFor();
   assert.equal(await page.locator('#messageInput').inputValue(),'');
   await page.locator('#messageInput').fill('下一个人物');
   await page.getByRole('button',{name:'按原设置重新生成'}).click();
@@ -343,7 +355,7 @@ test('reloads an acknowledged running job without clearing the next draft a seco
     if(file==='/api/job')return {json:complete?{status:'done',prompt:'恢复完成'}:{status:'running',progress:'生成中'}};
   });
   const page=await app.open();await page.locator('#messageInput').fill('首次提交');
-  await page.locator('#sendBtn').click();
+  await generate(page);
   await page.waitForFunction(()=>current.messages.at(-1).acknowledged);
   await page.locator('#messageInput').fill('待发送的新草稿');await page.evaluate(()=>repository.queue);
   await page.reload();await page.waitForFunction(()=>!document.querySelector('#modeSel').disabled);
@@ -474,11 +486,161 @@ test('requests a configured key only on reveal and resumes a failed scene from i
   await page.locator('#closeSettings').click();
   await page.locator('#modeSel').selectOption('scene');
   await page.locator('#messageInput').fill('旧车站');
-  await page.locator('#sendBtn').click();
+  await generate(page);
   await page.getByRole('button',{name:'从已完成机位继续'}).click();
   await page.getByText('已恢复',{exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:'从已完成机位继续'}).count(),0);
   const request=app.requests.filter(r=>r.file==='/api/generate').at(-1).body;
   assert.equal(request.retryOf,'scene1');
   assert.equal(request.message,'旧车站');
+});
+
+test('edits a billable character plan and renders completed images while the batch runs',async t=>{
+  const app=await workspace(t,(file,body)=>{
+    if(file==='/api/upload')return {json:{files:[{name:'身份底图.png',id:'face-sample',url:'/uploads/face-sample.png'}]}};
+    if(file==='/api/plan')return {json:{mode:'character',count:2,requestCount:2,provider:'cloud',cloud:true,
+      layout:'default',looks:false,sheets:[{name:'甲',character:'身份甲',outfit:''},{name:'乙',character:'身份乙',outfit:''}]}};
+    if(file==='/api/generate')return {json:{jobId:'batch'}};
+    if(file==='/api/job')return {json:{status:'running',progress:'已完成 1/2 张',results:[
+      {name:'已完成的人物',imageUrl:'/output/imagegen/a.png',provider:'cloud',width:1024,height:1024}]}};
+  });
+  const page=await app.open();
+  await page.locator('.parameters summary').first().click();
+  await page.locator('#providerSel').selectOption('cloud');
+  await page.locator('#fileInput').setInputFiles({name:'face.png',mimeType:'image/png',buffer:Buffer.from([1])});
+  await page.locator('#refChips img').waitFor();
+  await page.locator('#messageInput').fill('两个人物');
+  await page.locator('#sendBtn').click();
+  await page.getByText(/预计 2 次生图/).waitFor();
+  await page.getByText(/成品 1672×941 px/).waitFor();
+  await page.getByText('身份底图.png（身份参考）',{exact:true}).waitFor();
+  assert.equal(app.requests.filter(r=>r.file==='/api/generate').length,0);
+  await page.getByRole('button',{name:'移除第 2 张'}).click();
+  await page.getByText(/预计 1 次生图/).waitFor();
+  assert.equal(await page.getByRole('button',{name:'移除第 1 张'}).isDisabled(),true);
+  await page.getByRole('button',{name:'添加一张设定'}).click();
+  await page.getByText(/预计 2 次生图/).waitFor();
+  await page.getByLabel('人物设定').nth(1).fill('修改过的身份');
+  await page.getByLabel('成品版式').selectOption('three_only');
+  await page.locator('#confirmPlan').click();
+  await page.getByRole('link',{name:'下载 PNG'}).waitFor();
+  assert.equal(await page.locator('#stopBtn').isVisible(),true);
+  const request=app.requests.find(row=>row.file==='/api/generate').body;
+  assert.equal(request.characterPlan.sheets[1].character,'修改过的身份');
+  assert.equal(request.characterPlan.layout,'three_only');
+});
+
+test('keeps the explicit revision target even when another result finishes',async t=>{
+  let sequence=0, secondDone=false;
+  const app=await workspace(t,(file,body,url)=>{
+    if(file==='/api/generate')return {json:{jobId:String(++sequence)}};
+    if(file==='/api/job'){
+      const id=url.searchParams.get('id');
+      if(id==='2'&&!secondDone)return {json:{status:'running',progress:'生成第二张'}};
+      return {json:{status:'done',imageUrl:'/output/imagegen/'+id+'.png',name:'成品'+id,width:1024,height:1024}};
+    }
+  });
+  const page=await app.open();
+  await page.locator('#messageInput').fill('第一张');await generate(page);
+  await page.getByRole('button',{name:'基于此图修改'}).first().waitFor();
+  await page.locator('#messageInput').fill('第二张');await generate(page);
+  await page.getByText('生成第二张',{exact:true}).waitFor();
+  await page.getByRole('button',{name:'基于此图修改'}).first().click();
+  await page.locator('#messageInput').fill('修改第一张');
+  secondDone=true;
+  await page.locator('#sendBtn').waitFor();
+  await generate(page);
+  await page.waitForFunction(()=>current.messages.at(-1)?.jobId==='3');
+  assert.equal(app.requests.filter(row=>row.file==='/api/generate').at(-1).body.revisionImage,'/output/imagegen/1.png');
+});
+
+test('uses one draft identity across tabs and keeps the composer reachable on a narrow screen',async t=>{
+  const app=await workspace(t,file=>{
+    if(file==='/api/generate')return {json:{jobId:'same-job'}};
+    if(file==='/api/job')return {json:{status:'running',progress:'生成中'}};
+  });
+  const first=await app.open();
+  await first.locator('#messageInput').fill('同步草稿');await first.evaluate(()=>repository.queue);
+  const second=await app.open();
+  for(const page of [first,second])await page.locator('#sendBtn').click();
+  await Promise.all([first,second].map(page=>page.locator('#confirmPlan').click()));
+  await first.waitForFunction(()=>current.messages.at(-1)?.jobId);
+  const requests=app.requests.filter(row=>row.file==='/api/generate');
+  assert.ok(requests.length);
+  assert.equal(new Set(requests.map(row=>row.body.draftId)).size,1);
+  assert.equal(new Set(requests.map(row=>row.body.submissionId)).size,1);
+  await first.setViewportSize({width:320,height:580});
+  await first.locator('#modeSel').selectOption('free');
+  await first.evaluate(()=>{
+    current.refs=Array.from({length:16},(_,i)=>({id:'ref_'+i,name:'reference-frame-'+i+'.png',url:'/uploads/mock.png'}));
+    renderRefs();
+  });
+  for(const selector of ['#messageInput','#referenceControl','#sendBtn']){
+    assert.ok((await first.locator(selector).boundingBox()).y<580,selector+' must be reachable');
+  }
+});
+
+test('archives a result version, reuses it as identity and lists tasks separately',async t=>{
+  const version={id:'version',number:1,created:'2026-12-01T00:00:00Z',imageUrl:'/api/role-image',settings:{character:'人物档案内容',outfit:'围裙'}};
+  const role={id:'role',name:'主角',versions:[version]};
+  let saved=false;
+  const app=await workspace(t,(file,body)=>{
+    if(file==='/api/generate')return {json:{jobId:'archive-job'}};
+    if(file==='/api/job')return {json:{status:'done',imageUrl:'/output/imagegen/role.png',name:'主角',width:1024,height:1024,
+      settings:{mode:'character'},replaySupported:true,replayFingerprint:'fingerprint',replaySeed:1}};
+    if(file==='/api/roles'){
+      if(body){saved=true;return {json:{role}};}
+      return {json:{roles:saved?[role]:[]}};
+    }
+    if(file==='/api/roles/use')return {json:{files:[{id:'archive-attachment',name:'主角.png',url:'/uploads/role.png'}]}};
+    if(file==='/api/jobs'){
+      const generate=app.requests.find(row=>row.file==='/api/generate').body;
+      return {json:{jobs:[{id:'archive-job',chatId:generate.chatId,name:'归档任务',status:'done',progress:'生成完成'}]}};
+    }
+  });
+  const page=await app.open();
+  await page.locator('#messageInput').fill('人物');await generate(page);
+  await page.getByRole('button',{name:'存入角色档案'}).click();
+  await page.getByRole('button',{name:'保存版本'}).click();
+  await page.getByText('主角 · 1 个版本',{exact:true}).click();
+  await page.getByRole('button',{name:'用作身份参考'}).click();
+  await page.locator('#rolesDialog').waitFor({state:'hidden'});
+  assert.equal(await page.locator('#messageInput').inputValue(),'人物档案内容');
+  await page.getByRole('button',{name:'任务中心'}).click();
+  await page.getByText('归档任务',{exact:true}).waitFor();
+  await page.locator('#jobFilter').selectOption('active');
+  await page.getByText('当前筛选下没有任务。').waitFor();
+  await page.locator('#closeJobs').click();
+  await page.getByRole('button',{name:'使用原种子复现'}).click();
+  await page.waitForFunction(()=>current.messages.filter(row=>row.jobId).length>=2);
+  const replay=app.requests.filter(row=>row.file==='/api/generate').at(-1).body;
+  assert.equal(replay.replayOf,'archive-job');
+  assert.equal(replay.replayExact,true);
+});
+
+test('opens scene ZIP and submits a single camera redo without resending references',async t=>{
+  const app=await workspace(t,(file,body)=>{
+    if(file==='/api/upload')return {json:{files:[{name:'场景底图.png',id:'place-sample',url:'/uploads/place-sample.png'}]}};
+    if(file==='/api/generate')return {json:{jobId:body.rerenderOf?'scene-redo':'scene-original'}};
+    if(file==='/api/job')return {json:{status:'done',imageUrl:'/output/imagegen/scene.png',width:1024,height:1024,sceneFrames:[
+      {index:0,imageUrl:'/api/scene-frame?index=0'},{index:1,imageUrl:'/api/scene-frame?index=1'}
+    ]}};
+  });
+  const page=await app.open();
+  await page.locator('#modeSel').selectOption('scene');
+  await page.locator('#fileInput').setInputFiles({name:'place.png',mimeType:'image/png',buffer:Buffer.from([1])});
+  await page.locator('#refChips img').waitFor();
+  await page.locator('#messageInput').fill('候车室');
+  await page.locator('#sendBtn').click();
+  await page.getByText(/成品 1672×941 px · 预计 5 次生图/).waitFor();
+  await page.getByText('场景底图.png（场景参考）',{exact:true}).waitFor();
+  await page.locator('#confirmPlan').click();
+  await page.getByText('查看独立机位',{exact:true}).click();
+  assert.match(await page.getByRole('link',{name:'下载场景 ZIP'}).getAttribute('href'),/\/api\/scene-export\?id=scene-original&chatId=/);
+  await page.getByRole('button',{name:'重拍机位 1'}).click();
+  await page.waitForFunction(()=>current.messages.at(-1)?.jobId==='scene-redo');
+  const request=app.requests.filter(row=>row.file==='/api/generate').at(-1).body;
+  assert.equal(request.rerenderOf,'scene-original');
+  assert.equal(request.sceneFrame,1);
+  assert.equal(request.references,undefined);
 });

@@ -88,6 +88,8 @@
 <div class="workspace">
 <header><div class="heading"><small>角色设计 / 工作台</small><h1 id="chatTitle">新聊天</h1></div>
   <span class="badge" id="skillBadge" hidden></span><div class="spacer"></div>
+  <button class="btn" id="jobsBtn" type="button">任务中心</button>
+  <button class="btn" id="rolesBtn" type="button">角色档案</button>
   <button class="btn" id="settingsBtn">接口与模型设置</button>
 </header>
 <div id="startupNotice" role="status" class="error-box" hidden>
@@ -168,7 +170,8 @@
     <div class="composer-row">
       <input type="text" id="outfitInput" placeholder="服装补充描述（可留空，直接写在上框也行）">
       <input type="text" id="nameInput" placeholder="短名，例如：程序员02" style="max-width:190px">
-      <label class="chip" id="referenceControl" style="cursor:pointer">＋参考图<input type="file" id="fileInput" accept=".png,.jpg,.jpeg,.jfif,.webp,.gif,.bmp,.tif,.tiff,.avif,.heif,.heic,.ico" multiple style="display:none"></label>
+      <button type="button" class="chip" id="referenceControl">＋参考图</button>
+      <input type="file" id="fileInput" accept=".png,.jpg,.jpeg,.jfif,.webp,.gif,.bmp,.tif,.tiff,.avif,.ico" multiple hidden>
       <label class="chip" style="cursor:pointer"><input type="checkbox" id="promptOnly"> 只写提示词</label>
       <label class="chip" id="reviseControl" style="cursor:pointer"><input type="checkbox" id="reviseCheck"><span id="revisionLabel">基于上张修改</span></label>
     </div>
@@ -222,6 +225,26 @@
         <button type="submit" class="btn btn-primary" id="saveProfile">保存配置</button>
       </div>
     </form>
+  </div>
+</dialog>
+
+<dialog id="planDialog" class="studio-dialog" aria-labelledby="planHeading">
+  <form id="planForm">
+    <div class="settings-head"><h2 id="planHeading">生成前预览</h2><button type="button" class="close-btn" id="closePlan" aria-label="关闭生成预览">×</button></div>
+    <div class="studio-dialog-body"><p id="planSummary" role="status"></p><div id="planFields"></div></div>
+    <div class="studio-dialog-actions"><button type="button" class="btn" id="cancelPlan">返回修改</button><button type="submit" class="btn btn-primary" id="confirmPlan" disabled>确认生成</button></div>
+  </form>
+</dialog>
+<dialog id="jobsDialog" class="studio-dialog" aria-labelledby="jobsHeading">
+  <div class="settings-head"><h2 id="jobsHeading">任务中心</h2><button type="button" class="close-btn" id="closeJobs" aria-label="关闭任务中心">×</button></div>
+  <div class="studio-dialog-body"><div class="studio-dialog-toolbar"><label for="jobFilter">状态</label><select id="jobFilter"><option value="all">全部</option><option value="active">进行中</option><option value="failed">失败或停止</option><option value="done">已完成</option></select><button type="button" class="btn btn-sm" id="refreshJobs">刷新</button></div>
+  <p id="jobsStatus" role="status"></p><div id="jobsList"></div></div>
+</dialog>
+<dialog id="rolesDialog" class="studio-dialog" aria-labelledby="rolesHeading">
+  <div class="settings-head"><h2 id="rolesHeading">角色档案</h2><button type="button" class="close-btn" id="closeRoles" aria-label="关闭角色档案">×</button></div>
+  <div class="studio-dialog-body">
+    <form id="saveRoleForm" class="studio-dialog-toolbar" hidden><label for="roleName">角色名称</label><input id="roleName" type="text" maxlength="80" required><label for="roleChoice">保存至</label><select id="roleChoice"></select><button type="submit" class="btn btn-primary btn-sm">保存版本</button></form>
+    <p id="rolesStatus" role="status"></p><div id="rolesList"></div>
   </div>
 </dialog>
 
@@ -335,9 +358,7 @@ function h3Options(){
   return {aspect_ratio:$('h3AspectRatio').value,megapixels:$('h3Megapixels').valueAsNumber,
     multiple:Number($('h3Multiple').value),expand_prompt:$('h3ExpandPrompt').checked};
 }
-function updateH3Size(){
-  const options=h3Options(), output=$('h3Size');
-  if(!$('h3Megapixels').validity.valid){output.textContent='请输入有效的百万像素';return;}
+function h3Dimensions(options){
   const [w,h]=state.minimaxH3.aspectRatios[options.aspect_ratio];
   const scale=Math.sqrt(options.megapixels*1024*1024/(w*h)), m=options.multiple;
   // The Python ResolutionSelector rounds exact midpoints to the nearest even integer.
@@ -345,10 +366,15 @@ function updateH3Size(){
     const n=side*scale/m, lower=Math.floor(n);
     return (n-lower===0.5?lower+lower%2:Math.round(n))*m;
   };
-  output.textContent=`成品 ${align(w)}×${align(h)} px`;
+  return [align(w),align(h)];
+}
+function updateH3Size(){
+  const output=$('h3Size');
+  if(!$('h3Megapixels').validity.valid){output.textContent='请输入有效的百万像素';return;}
+  output.textContent='成品 '+h3Dimensions(h3Options()).join('×')+' px';
 }
 function inputImageCount(){
-  return (current?.refs.length||0)+Number($('reviseCheck').checked&&!!current?.lastImage);
+  return (current?.refs.length||0)+Number($('reviseCheck').checked&&!!revisionTarget(current));
 }
 function usesFreeH3Edit(){
   return document.body.dataset.mode==='free'&&state.providers.find(p=>p.id===$('providerSel').value)?.kind==='comfyui'&&
@@ -431,7 +457,7 @@ function addMessage(role,text,refs=[]){
   div.append(who,bubble);$('chat').appendChild(div);$('chat').scrollTop=$('chat').scrollHeight;
   return {div,bubble};
 }
-function renderDone(node,job,title,onRevise){
+function renderDone(node,job,title,record){
   const section=document.createElement('section');node.bubble.append(section);
   if(title){
     const heading=document.createElement('strong');heading.textContent=title;section.append(heading);
@@ -452,11 +478,13 @@ function renderDone(node,job,title,onRevise){
   copy.onclick=()=>navigator.clipboard.writeText(job.prompt||'').then(()=>toast('已复制')).catch(()=>toast('复制失败'));
   actions.appendChild(copy);
   if(job.imageUrl){
-    const revise=document.createElement('button');revise.className='btn btn-sm';revise.textContent='基于此图修改';revise.onclick=onRevise;actions.append(revise);
+    actions.append(studioButton('基于此图修改',()=>chooseRevision(record.chat,record.message,job)));
     const open=document.createElement('a');open.className='btn btn-sm';open.textContent='打开大图';open.href=job.imageUrl;open.target='_blank';actions.appendChild(open);
     const dl=document.createElement('a');dl.className='btn btn-sm';dl.textContent='下载 PNG';dl.href=job.imageUrl;dl.download='';actions.appendChild(dl);
+    if(job.settings?.mode==='character')actions.append(studioButton('存入角色档案',()=>openRoles(record,job)));
   }
   section.appendChild(actions);
+  if(Array.isArray(job.sceneFrames))renderSceneFrames(section,job,record);
   $('chat').scrollTop=$('chat').scrollHeight;
 }
 
@@ -500,7 +528,9 @@ $('saveDefaultsBtn').onclick=async()=>{
 </script>
 <script src="./web/chat-store.js"></script>
 <script src="./web/chats.js"></script>
+<script src="./web/history-transfer.js"></script>
 <script src="./web/settings.js"></script>
+<script src="./web/studio-tools.js"></script>
 <script>
 async function refreshComfy(){
   try{
